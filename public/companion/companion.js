@@ -578,16 +578,21 @@
     const canMove = !reduced.matches && !hovered && !dizzy && !waking && !hold && !drop && time >= scrollingUntil;
     const roamOnTouch = touchInput ?? (coarsePointer.matches || innerWidth < 700);
     if (canMove && roamOnTouch && time >= roamAfter &&
-        time - lastActivity < sleepAfter - 5000 && Math.hypot(targetX - x, targetY - y) < 2 &&
+        time - lastActivity < sleepAfter - 5000 &&
         (pantStarted === undefined || time - pantStarted >= (breathingTime + recoveryTime) * 1000)) {
-      if (!roamPlan) {
-        if (Math.random() < .25) scheduleRoam(time);
+      const remaining = Math.hypot(targetX - x, targetY - y);
+      if (!roamPlan && remaining < 2) {
+        if (Math.random() < .20) scheduleRoam(time);
         else roamPlan = planWander(time, scrollY);
-      } else if (time >= roamPlan.leaveAt) {
-        targetX = roamPlan.x;
-        targetY = roamPlan.y;
+      } else if (roamPlan && time >= roamPlan.leaveAt &&
+          remaining < (roamPlan.points.length ? 30 : 2)) {
+        const destination = roamPlan.points.shift();
+        if (destination) {
+          roamPlan.started = true;
+          targetX = destination.x;
+          targetY = destination.y;
+        } else scheduleRoam(time);
         cursorX = targetX + actorWidth / 2;
-        scheduleRoam(time);
       }
     }
     const dx = clamp(targetX, innerWidth - actorWidth) - x;
@@ -613,7 +618,9 @@
     if (moving) {
       arrived = undefined;
       pantStarted = undefined;
-      const speed = (walkSpeed + (runSpeed - walkSpeed) * runBlend) * (.42 + .58 * clamp(distance / 28, 1));
+      const cruising = roamPlan?.started && roamPlan.points.length > 0;
+      const speed = (roamPlan?.started ? roamPlan.speed : walkSpeed + (runSpeed - walkSpeed) * runBlend) *
+        (cruising ? 1 : .42 + .58 * clamp(distance / 28, 1));
       const steer = 1 - Math.exp(-dt * 24);
       velocityX += (dx / distance * speed - velocityX) * steer;
       velocityY += (dy / distance * speed - velocityY) * steer;
@@ -674,7 +681,9 @@
       idleLook(time, !reduced.matches && mood === 'idle', dt);
       let goal = hovered || grabbed || drop || dizzy || resting || waking || sleepTime > 0 ? 0
         : returning ? direction * .42 : moving ? direction * 1.12 : direction * .20;
-      if (roamPlan && mood === 'idle') goal = Math.sign(roamPlan.x - x) * .54;
+      if (roamPlan && !roamPlan.started && mood === 'idle') {
+        goal = Math.sign(roamPlan.points[0].x - x) * .54;
+      }
       const walkTowardCamera = velocityY > 18
         ? Math.max(0, (velocityY - Math.abs(velocityX) * .90) / velocityY) : 0;
       const headingBlend = Math.max(runBlend, walkTowardCamera * .92);
@@ -808,7 +817,8 @@
 
   function scheduleRoam(time) {
     roamPlan = undefined;
-    roamAfter = time + 4700 + Math.random() * 8200;
+    const lingering = Math.random() < .32;
+    roamAfter = time + (lingering ? 7500 + Math.random() * 9500 : 1800 + Math.random() * 4500);
   }
 
   function planWander(time, scrollY) {
@@ -816,17 +826,31 @@
     const height = Math.max(0, innerHeight - actorHeight);
     const sideInset = Math.min(12, width / 2);
     const verticalInset = Math.min(48, height * .2);
-    const angle = Math.random() * Math.PI * 2;
-    const distance = 58 + Math.random() * Math.min(132, innerWidth * .34);
-    const dx = Math.cos(angle) * distance;
-    const dy = Math.sin(angle) * distance;
-    const screenY = y - scrollY;
-    const turnX = x + dx < sideInset || x + dx > width - sideInset;
-    const turnY = screenY + dy < verticalInset || screenY + dy > height - verticalInset;
+    const points = [];
+    const longStroll = Math.random() < .58;
+    const count = longStroll ? 2 + Math.floor(Math.random() * 2) : 1;
+    const budget = Math.min(longStroll ? 170 + Math.random() * 140 : 40 + Math.random() * 75,
+      width * .85 + height * .25);
+    let angle = Math.random() * Math.PI * 2;
+    let px = x;
+    let py = y - scrollY;
+    for (let i = 0; i < count; i++) {
+      angle += (Math.random() - .5) * 1.15;
+      const distance = budget / count;
+      let dx = Math.cos(angle) * distance;
+      let dy = Math.sin(angle) * distance;
+      if (px + dx < sideInset || px + dx > width - sideInset) dx = -dx;
+      if (py + dy < verticalInset || py + dy > height - verticalInset) dy = -dy;
+      px = sideInset + clamp(px + dx - sideInset, width - sideInset * 2);
+      py = verticalInset + clamp(py + dy - verticalInset, height - verticalInset * 2);
+      angle = Math.atan2(dy, dx);
+      points.push({ x: px, y: scrollY + py });
+    }
     return {
-      x: sideInset + clamp(x + (turnX ? -dx : dx) - sideInset, width - sideInset * 2),
-      y: scrollY + verticalInset + clamp(screenY + (turnY ? -dy : dy) - verticalInset, height - verticalInset * 2),
-      leaveAt: time + 350 + Math.random() * 750
+      points,
+      started: false,
+      speed: 78 + Math.random() * 32,
+      leaveAt: time + 120 + Math.random() * 680
     };
   }
 
