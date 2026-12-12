@@ -6,17 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:review": "node --test tests/review.test.cjs",
+    "review:setup": "node tools/review-setup.cjs"
   },
   "dependencies": {
+    "@netlify/blobs": "11.1.13",
     "@netlify/plugin-nextjs": "^5.7.1",
     "@types/node": "18.11.12",
     "@types/react": "18.0.26",
     "@types/react-dom": "18.0.9",
-    "eslint": "8.29.0",
-    "eslint-config-next": "^14.2.11",
+    "eslint": "8.57.1",
+    "eslint-config-next": "14.2.35",
     "framer-motion": "^8.5.4",
-    "next": "^14.2.11",
+    "next": "14.2.35",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-draggable": "^4.4.5",
@@ -27,5 +30,8 @@
   "devDependencies": {
     "@types/eslint": "8.4.10",
     "@types/three": "^0.158.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }
