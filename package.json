@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:review": "node --test tests/review.test.cjs",
+    "test:review": "node --test tests/review*.test.cjs",
     "review:setup": "node tools/review-setup.cjs"
   },
   "dependencies": {
