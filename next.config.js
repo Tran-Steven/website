@@ -1,6 +1,10 @@
 const nextConfig = {
   reactStrictMode: true,
-  swcMinify: true,
+  // A non-secret build bit. Previews stay disabled even if a runtime variable is mis-scoped.
+  env: {
+    REVIEW_PRODUCTION_BUILD: process.env.CONTEXT === "production" &&
+      process.env.SITE_NAME === "cozy-licorice-364ca4" ? "1" : "0",
+  },
   output: "standalone",
   async headers() {
     const headers = [

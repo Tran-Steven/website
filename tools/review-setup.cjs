@@ -55,14 +55,28 @@ async function main() {
   }
   if (command === "seed") {
     core.insist(filename && path.isAbsolute(filename), "Give the absolute private packet path.");
-    const config = core.configFromEnv({ ...process.env, REVIEW_ENABLED: "1" });
+    // Seeding never needs the reviewer password, session, transfer or GitHub credential.
+    const config = {
+      encryptionKey: process.env.REVIEW_ENCRYPTION_KEY, packetSha: core.PACKET_SHA,
+      storeName: "persona-human-review-v1"
+    };
+    core.insist(/^[a-f0-9]{64}$/.test(config.encryptionKey || "")
+      && (!process.env.REVIEW_STORE_NAME || process.env.REVIEW_STORE_NAME === config.storeName),
+      "Missing encryption key or unexpected store.");
     core.insist(process.env.NETLIFY_SITE_ID && process.env.NETLIFY_AUTH_TOKEN,
       "The authorized operator needs the Netlify site ID and token in its environment.");
+    const site = await fetch("https://api.netlify.com/api/v1/sites/" + encodeURIComponent(process.env.NETLIFY_SITE_ID), {
+      headers: { Authorization: "Bearer " + process.env.NETLIFY_AUTH_TOKEN },
+      redirect: "error", signal: AbortSignal.timeout(10000)
+    });
+    const owner = site.ok && await site.json();
+    core.insist(owner && owner.id === process.env.NETLIFY_SITE_ID && owner.name === "cozy-licorice-364ca4"
+      && owner.custom_domain === "transteven.com", "The deployment destination could not be verified.");
     const { getStore } = require("@netlify/blobs");
     const store = getStore({ name: config.storeName, consistency: "strong", region: "us-east-2",
       siteID: process.env.NETLIFY_SITE_ID, token: process.env.NETLIFY_AUTH_TOKEN });
-    const stats = await fs.stat(filename);
-    core.insist(stats.isFile() && stats.size <= 1024 * 1024, "Unexpected packet file.");
+    const stats = await fs.lstat(filename);
+    core.insist(stats.isFile() && stats.nlink === 1 && stats.size <= 1024 * 1024, "Unexpected packet file.");
     const bytes = await fs.readFile(filename);
     core.insist(core.hash(bytes) === core.PACKET_SHA, "The private file does not match the registered packet.");
     const result = await createService(config, { store }).seed(bytes.toString("utf8"));

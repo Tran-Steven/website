@@ -145,7 +145,7 @@ async function makeService(options = {}) {
   return { config, store, service, stateKey: "v1/reviews/" + config.packetSha };
 }
 
-async function invoke(config, service, { action, method = "GET", headers = {}, body = "", chunks } = {}) {
+async function invoke(config, service, { action, method = "GET", headers = {}, body = "", chunks, deploymentAllowed } = {}) {
   const req = Readable.from(chunks || (body ? [Buffer.from(body)] : []));
   req.headers = { host: config.host, ...headers };
   req.query = { action };
@@ -156,7 +156,7 @@ async function invoke(config, service, { action, method = "GET", headers = {}, b
     status(status) { result.status = status; return this; },
     json(value) { result.body = value; return this; }
   };
-  await createHandler({ config, service })(req, res);
+  await createHandler({ config, service, deploymentAllowed })(req, res);
   return result;
 }
 
@@ -241,7 +241,7 @@ test("configuration fails closed and fixes the receipt repository and evidence b
     REVIEW_PASSWORD_HASH: config.passwordHash,
     REVIEW_SESSION_SECRET: config.sessionSecret,
     REVIEW_ENCRYPTION_KEY: config.encryptionKey,
-    REVIEW_TRANSFER_TOKEN: config.transferToken
+    REVIEW_TRANSFER_TOKEN: config.transferToken, REVIEW_GITHUB_TOKEN: "github_pat_" + "x".repeat(48)
   };
   assert.equal(configFromEnv({ ...env, REVIEW_REPOSITORY: "somewhere/public" }).repository, "Tran-Steven/llm");
   for (const change of [
@@ -495,4 +495,109 @@ test("login attempt limits persist across service instances and reset only in th
   await assert.rejects(other.limitLogin("192.0.2.1"), isStatus(429));
   now += 15 * 60 * 1000;
   await other.limitLogin("192.0.2.1");
+});
+
+
+test("a verifier reading a superseding draft or final reports a conflict", async () => {
+  for (const final of [false, true]) {
+    const { service, store, stateKey } = await makeService();
+    const set = store.setJSON.bind(store);
+    let interleaved = false;
+    store.setJSON = async (key, data, condition) => {
+      const saved = await set(key, data, condition);
+      if (key === stateKey && !interleaved) {
+        interleaved = true;
+        const later = makeAnswers(final);
+        later.items.S1.note = "Separate synthetic edit";
+        if (final) await service.submit(JSON.stringify(later), 1);
+        else await service.saveDraft(later, 1);
+      }
+      return saved;
+    };
+    await assert.rejects(service.saveDraft(makeAnswers(false), 0), isStatus(409));
+    const view = await service.load();
+    assert.equal(view.revision, 2);
+    if (final) assert.ok(view.receipt);
+    else assert.equal(view.draft.items.S1.note, "Separate synthetic edit");
+  }
+});
+
+test("unexpected deployment contexts, credentials and evidence branches cannot open the gate", () => {
+  const config = makeConfig();
+  const env = {
+    REVIEW_ENABLED: "1", REVIEW_ORIGIN: config.origin, REVIEW_PASSWORD_HASH: config.passwordHash,
+    REVIEW_SESSION_SECRET: config.sessionSecret, REVIEW_ENCRYPTION_KEY: config.encryptionKey,
+    REVIEW_TRANSFER_TOKEN: config.transferToken, REVIEW_GITHUB_TOKEN: "github_pat_" + "x".repeat(48),
+    SITE_NAME: "cozy-licorice-364ca4"
+  };
+  assert.equal(configFromEnv(env).host, config.host);
+  for (const override of [
+    { CONTEXT: "deploy-preview" }, { CONTEXT: "branch-deploy" }, { SITE_NAME: "other" },
+    { REVIEW_ORIGIN: "https://preview.example" }, { REVIEW_GITHUB_BRANCH: "evidence/other" },
+    { REVIEW_SESSION_SECRET: env.REVIEW_TRANSFER_TOKEN }, { REVIEW_GITHUB_TOKEN: "broad-credential" },
+    { REVIEW_GITHUB_TOKEN: "" }, { NETLIFY_DEV: "true" },
+  ]) assert.throws(() => configFromEnv({ ...env, ...override }), isStatus(503));
+});
+
+test("invalid encoding cannot be converted into a different review", async () => {
+  const { service, config } = await makeService();
+  const headers = { origin: config.origin, "content-type": "application/json",
+    cookie: COOKIE + "=" + issueSession(config) };
+  const answers = makeAnswers(false);
+  answers.items.S1.note = "SPLIT";
+  const [a, b] = JSON.stringify({ answers, revision: 0 }).split("SPLIT");
+  const result = await invoke(config, service, { method: "PUT", action: "draft", headers,
+    chunks: [Buffer.from(a), Buffer.from([0xff]), Buffer.from(b)] });
+  assert.equal(result.status, 400);
+  assert.equal((await service.load()).revision, 0);
+});
+
+
+test("the preview build gate rejects even a valid synthetic session or transfer header", async () => {
+  const config = makeConfig();
+  const headers = { cookie: COOKIE + "=" + issueSession(config), authorization: "Bearer " + config.transferToken };
+  let touched = false;
+  const blocked = () => { touched = true; };
+  for (const action of ["state", "transfer"]) {
+    const result = await invoke(config, { load: blocked, transfer: blocked }, { action, headers, deploymentAllowed: false });
+    assert.equal(result.status, 503);
+  }
+  assert.equal(touched, false);
+});
+
+test("an authenticated edit survives a new service instance and a lost receipt response", async () => {
+  const gh = githubFake({ timeoutAfterCreate: true });
+  const password = require("node:crypto").randomBytes(20).toString("hex");
+  const config = makeConfig({ passwordHash: await passwordHash(password) });
+  const { store } = await makeService({ config, fetch: gh.fetch });
+  const request = (action, method, headers, body) => invoke(config, createService(config, {
+    store, fetch: gh.fetch
+  }), { action, method, headers, body: body === undefined ? "" : JSON.stringify(body) });
+  const mutation = { origin: config.origin, "content-type": "application/json" };
+  async function signIn() {
+    const session = await request("login", "POST", mutation, { password });
+    assert.equal(session.status, 200);
+    return { ...mutation, cookie: session.headers["set-cookie"].split(";")[0] };
+  }
+  const left = await signIn(), right = await signIn();
+  const draft = makeAnswers(false);
+  draft.items.S1.note = "synthetic draft";
+  const saved = await request("draft", "PUT", left, { revision: 0, answers: draft });
+  assert.equal(saved.status, 200);
+  assert.equal((await request("state", "GET", right)).body.draft.items.S1.note, draft.items.S1.note);
+  assert.equal((await request("draft", "PUT", right, { revision: 0, answers: draft })).status, 409);
+  const answersRaw = JSON.stringify(makeAnswers()) + "\r\n ";
+  const submission = { revision: saved.body.revision, answersRaw };
+  const first = await request("submit", "POST", right, submission);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.delivery, "pending");
+  assert.equal((await request("transfer", "GET", right)).status, 401);
+  const retry = await request("submit", "POST", right, submission);
+  assert.equal(retry.body.delivery, "published");
+  assert.equal(gh.putCount, 1);
+  assert.equal((await request("submit", "POST", left, { ...submission, answersRaw: answersRaw + " " })).status, 409);
+  const transfer = await request("transfer", "GET", { authorization: "Bearer " + config.transferToken });
+  assert.equal(hash(Buffer.from(transfer.body.raw_base64, "base64")), hash(answersRaw));
+  assert.equal(transfer.body.receipt.submission_sha256, first.body.receipt.submission_sha256);
+  assert.equal((await request("state", "GET", left)).body.draft, null);
 });

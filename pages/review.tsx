@@ -88,6 +88,7 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
     const response = await fetch(`/api/review/${path}`, {
       method,
       credentials: "same-origin",
+      redirect: "error",
       cache: "no-store",
       signal: controller.signal,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },

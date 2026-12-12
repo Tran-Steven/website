@@ -1,10 +1,10 @@
 # Hosted human review
 
-The proposed production address is `https://transteven.com/review`. It is not linked from the portfolio. The page sends no private content until its API has authenticated the reviewer. It uses the existing seven-situation `voice-and-state-2` packet, preserves its order and A/B placement, and collects voice and factual judgments separately.
+The intended production address is `https://transteven.com/review`. It is not linked from the portfolio. The page sends no private content until its API has authenticated the reviewer. It uses the existing seven-situation `voice-and-state-2` packet, preserves its order and A/B placement, and collects voice and factual judgments separately.
 
 ## Current deployment state
 
-This change prepares the application. It does not establish that production is enabled, a private packet has been installed, credentials have been configured, or an actual review has been submitted. The service returns 503 until the runtime enable flag and required secrets are present. Deployment previews must remain disabled and receive no production secrets.
+This change prepares the application. It does not establish that production is enabled, a private packet has been installed, credentials have been configured, or an actual review has been submitted. Only a production build for cozy-licorice-364ca4 can serve private requests. The service returns 503 until the runtime enable flag and required secrets are present. Deployment previews must remain disabled and receive no production secrets.
 
 The public website contains no private packet, raw answers, private placement map, password, or access token. Development and verification use synthetic examples only. The registered packet fingerprint is `52d962cf0f0561e3d2a5036599490d5ca58efae9081b338889e1cc004d747a72`.
 
@@ -34,7 +34,7 @@ Netlify site stores are shared across deploy contexts. Keep all encryption/authe
 
 This is a one-time engineering task. The reviewer should not need to find, download, upload or move a packet or answer file.
 
-Use Node 22.12 or later. The repository selects Node 22 and pins `@netlify/blobs` 11.1.13, whose conditional-write behavior was inspected. Next.js is updated within version 14 to 14.2.35; this is not a framework migration. The Netlify adapter remains the existing dependency.
+Use Node 22.12 or later. The repository selects Node 22 and pins `@netlify/blobs` 11.1.13, whose conditional-write behavior was inspected. The Pages Router stays on React 18. Next.js and its ESLint config use 15.5.29 under the [maintenance policy](https://nextjs.org/support-policy). Recheck support before the next release. The build runs synthetic service and controller tests first.
 
 Generate the private configuration on the authorized operator host, outside the checkout:
 
@@ -42,7 +42,7 @@ Generate the private configuration on the authorized operator host, outside the 
 node tools/review-setup.cjs credentials /absolute/private/review.env
 ```
 
-The command prompts for a password without displaying it, writes a new mode-0600 file, and refuses to overwrite an existing file. It generates independent random session, encryption and transfer secrets. The file starts disabled. Never commit it, place it in a build artifact, paste it into an issue, or print it into an agent transcript. Load it using Node's environment-file facility; do not source it as shell code because the password hash contains dollar signs.
+The command prompts for a password without displaying it, writes a new mode-0600 file, and refuses to overwrite an existing file. It generates independent random session, encryption and transfer secrets. The file starts disabled and contains no GitHub token. Add that credential separately at the hosting provider. The generated values are alternatives for a first installation. Reuse existing protected values across deployments to keep old data readable. Never commit it, place it in a build artifact, paste it into an issue, or print it into an agent transcript. Load it using Node's environment-file facility; do not source it as shell code because the password hash contains dollar signs.
 
 Configure these values in the existing Netlify site's production runtime environment:
 
@@ -55,12 +55,12 @@ Configure these values in the existing Netlify site's production runtime environ
 | `REVIEW_ENCRYPTION_KEY` | Generated 64-character hex key; preserve it to retain access to stored records |
 | `REVIEW_TRANSFER_TOKEN` | Separate generated 64-character hex credential for the private importer |
 | `REVIEW_STORE_NAME` | `persona-human-review-v1` |
-| `REVIEW_GITHUB_BRANCH` | Dedicated branch, default `evidence/persona-human-review` |
+| `REVIEW_GITHUB_BRANCH` | Only permitted branch, `evidence/persona-human-review` |
 | `REVIEW_GITHUB_TOKEN` | Server-only fine-grained token scoped to the private Persona repository with Contents read/write |
 
-The GitHub destination repository is fixed in server code to `Tran-Steven/llm`. The application verifies that it is private before publication and requires an `evidence/` branch. The dedicated `evidence/persona-human-review` branch was prepared through the authorized GitHub connection on December 12, 2026; verify its existence before enabling delivery; the server never creates branches or writes main. Do not grant additional repository or workflow permissions for this feature.
+The GitHub destination repository is fixed in server code to `Tran-Steven/llm`. The application verifies that it is private before publication and accepts only the exact branch above. Key syntax checks cannot verify the actual repository grant. The dedicated `evidence/persona-human-review` branch was prepared through the authorized GitHub connection on December 12, 2026; verify its existence before enabling delivery; the server never creates branches or writes main. Do not grant additional repository or workflow permissions for this feature.
 
-An authorized host with the existing frozen `human/packet.json` can seed the encrypted packet directly. It needs the Netlify site ID and token in its environment. Supply the private environment file through Node, not an inline shell command:
+An authorized host with the existing frozen `human/packet.json` can seed the encrypted packet directly. It checks the site ID, project name, primary domain and packet hash before writing. It needs the Netlify site ID and setup token in its environment plus the encryption key. The seed path does not need the password, signing key, transfer credential or GitHub token. The worker and seed client use the same Blobs region (us-east-2). Supply the private environment file through Node, not an inline shell command:
 
 ```sh
 node --env-file=/absolute/private/review.env tools/review-setup.cjs seed /absolute/private/records/human/packet.json
@@ -103,4 +103,4 @@ The hosted transport is `website-review-v1`. Its HTML differs from the registere
 - [Function runtime environment variables](https://docs.netlify.com/build/functions/environment-variables/)
 - [Scheduled Functions](https://docs.netlify.com/build/functions/scheduled-functions/)
 - [GitHub repository contents API](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents)
-- [Next.js security update and patched version 14](https://nextjs.org/blog/security-update-2025-12-11)
+- [Next.js supported releases](https://nextjs.org/support-policy)
