@@ -388,6 +388,9 @@ test("same-byte concurrent submissions converge to one immutable receipt", async
   assert.equal(loaded.draft, null);
   assert.ok(!JSON.stringify(loaded).includes(PRIVATE_NOTE));
   assert.equal(Object.hasOwn(loaded, "raw"), false);
+  assert.equal(Object.hasOwn(loaded, "packet"), false);
+  store.entries.delete("v1/packets/" + hash(packetRaw));
+  assert.deepEqual((await service.load()).receipt, transfer.receipt);
 });
 
 test("different concurrent final submissions accept exactly one without merging human responses", async () => {
