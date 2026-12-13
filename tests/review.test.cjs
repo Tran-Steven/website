@@ -542,6 +542,57 @@ test("unexpected deployment contexts, credentials and evidence branches cannot o
   ]) assert.throws(() => configFromEnv({ ...env, ...override }), isStatus(503));
 });
 
+test("a production hold preserves authenticated final answers for one later receipt", async () => {
+  const base = makeConfig();
+  const env = {
+    REVIEW_ENABLED: "1", REVIEW_ORIGIN: base.origin, REVIEW_PASSWORD_HASH: base.passwordHash,
+    REVIEW_SESSION_SECRET: base.sessionSecret, REVIEW_ENCRYPTION_KEY: base.encryptionKey,
+    REVIEW_TRANSFER_TOKEN: base.transferToken, REVIEW_GITHUB_BRANCH: base.branch,
+    REVIEW_STORE_NAME: "persona-human-review-v1", REVIEW_RECEIPT_MODE: "hold",
+    SITE_NAME: "cozy-licorice-364ca4", CONTEXT: "production"
+  };
+  const token = "github_pat_" + "x".repeat(48);
+  for (const change of [
+    { REVIEW_RECEIPT_MODE: undefined }, { REVIEW_RECEIPT_MODE: "github" },
+    { REVIEW_RECEIPT_MODE: "other" }, { REVIEW_GITHUB_TOKEN: token },
+    { REVIEW_GITHUB_TOKEN: "" }, { REVIEW_GITHUB_BRANCH: undefined },
+    { REVIEW_STORE_NAME: undefined }, { REVIEW_ENABLED: "0" }, { CONTEXT: "deploy-preview" },
+    { REVIEW_PASSWORD_HASH: undefined }, { REVIEW_SESSION_SECRET: undefined },
+    { REVIEW_TRANSFER_TOKEN: undefined }, { REVIEW_ENCRYPTION_KEY: undefined }
+  ]) assert.throws(() => configFromEnv({ ...env, ...change }), isStatus(503));
+
+  const held = configFromEnv(env);
+  assert.equal(held.githubToken, undefined);
+  const resumed = configFromEnv({ ...env, REVIEW_RECEIPT_MODE: "github", REVIEW_GITHUB_TOKEN: token });
+  assert.equal(resumed.githubToken, token);
+  const remote = githubFake();
+  const config = { ...held, packetSha: base.packetSha, storeName: base.storeName };
+  const { service, store } = await makeService({ config, fetch: remote.fetch });
+  assert.equal((await invoke(config, service, { action: "state" })).status, 401);
+  const headers = { origin: config.origin, "content-type": "application/json",
+    cookie: COOKIE + "=" + issueSession(config) };
+  const raw = JSON.stringify(makeAnswers());
+  const accepted = await invoke(config, service, { method: "POST", action: "submit", headers,
+    body: JSON.stringify({ answersRaw: raw, revision: 0 }) });
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.body.receipt.submission_sha256, hash(raw));
+  assert.equal(accepted.body.delivery, "pending");
+  assert.equal((await service.publish()).delivery, "pending");
+  assert.equal(remote.calls.length, 0);
+  assert.equal((await service.load()).packet, undefined);
+  await assert.rejects(service.saveDraft(makeAnswers(false), 1), isStatus(409));
+
+  // Reopen the same synthetic store with the existing fake GitHub adapter.
+  const release = createService({ ...resumed, packetSha: base.packetSha,
+    storeName: base.storeName, githubToken: base.githubToken }, { store, fetch: remote.fetch });
+  const delivered = await release.publish();
+  assert.equal(delivered.delivery, "published");
+  assert.deepEqual(delivered.receipt, accepted.body.receipt);
+  assert.equal((await release.publish()).delivery, "published");
+  assert.equal(remote.putCount, 1);
+  assert.equal(Buffer.from((await release.transfer()).raw_base64, "base64").toString("utf8"), raw);
+});
+
 test("invalid encoding cannot be converted into a different review", async () => {
   const { service, config } = await makeService();
   const headers = { origin: config.origin, "content-type": "application/json",
