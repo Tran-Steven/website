@@ -52,7 +52,7 @@
   white-space: nowrap; border: 0;
 }
 .header, .brand, .saved, .practice, .private, .headerActions, .actions, .choiceRow, .rail,
-.page .overview, .overview, .contextHead, .examples summary, .deckHead, .deckHead h2,
+.page .overview, .contextHead, .examples summary, .deckHead, .deckHead h2,
 .page .primary, .page .subtle, .page .quiet, .page .choose, .page .hintButton, .stamp,
 .summaryActions, .boardHead, .bottomNav, .tally, .tracker, .tracker > div, .tracker button {
   display: flex;
@@ -65,7 +65,7 @@
   justify-content: space-between;
   gap: 12px;
 }
-.brand { gap: 10px; font-size: 23px; font-weight: 800; letter-spacing: -.055em; }
+.brand { gap: 10px; font-size: 23px; font-weight: 715; white-space: nowrap; letter-spacing: -.055em; }
 .mark { width: 49px; display: block; overflow: visible; }
 .bubble { transform-origin: center; animation: hello .62s cubic-bezier(.22, 1.3, .5, 1); }
 .brand:hover .bubble { transform: rotate(-8deg); transition: transform .2s; }
@@ -120,7 +120,7 @@
   letter-spacing: -.054em;
   line-height: 1.12;
   font-size: clamp(29px, 3.45vw, 42px);
-  font-weight: 775;
+  font-weight: 725;
   text-wrap: balance;
 }
 .page .intro p, .gate > p { color: var(--quiet); margin-top: 10px; font-size: 16px; text-wrap: pretty; }
@@ -189,6 +189,7 @@
   display: inline-grid; place-items: center; width: 35px; height: 35px; border-radius: 12px;
   background: var(--lavender); color: var(--violet); font-weight: 760; font-size: 17px;
 }
+.deckHead h2 > span { width: auto; padding-inline: 13px; white-space: nowrap; font-weight: 700; }
 .deckHead small, .boardHead > span, .noteBox label span { color: var(--quiet); font-size: 13px; font-weight: 500; }
 .variants { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
 .or { display: block; padding: 3px 0 3px 17px; font-size: 12px; color: var(--quiet); font-weight: 550; }
@@ -377,7 +378,7 @@
   .tally { margin-top: 7px; }
   .quick { margin-bottom: 17px; }
   .page .bottomNav {
-    position: sticky; bottom: 0; z-index: 3; margin: 14px -16px 0; gap: 6px;
+    position: static; margin: 14px -16px 0; gap: 6px;
     padding: 9px 16px max(10px,env(safe-area-inset-bottom));
     background: #faf9fffa; border-top: 1px solid var(--border);
   }
@@ -397,11 +398,11 @@
   .examples { margin-top: 9px; }
   .examples summary { padding: 6px 11px; min-height: 38px; width: fit-content; }
   .page .caption { margin: 13px auto 12px; font-size: 13px; }
-  .pair { grid-template-columns: minmax(0,1fr); }
+  .pair { gap: 9px; }
   .deck { border-radius: 20px; padding: 14px; }
   .deckHead { margin-bottom: 10px; }
   .deckHead h2 { font-size: 17px; }
-  .deckHead h2 > span { width: 30px; height: 30px; border-radius: 10px; }
+  .deckHead h2 > span { height: 28px; padding-inline: 10px; border-radius: 9px; font-size: 14px; }
   .line, .page .lineButton { padding: 9px 12px; font-size: 15px; gap: 9px; }
   .or { padding-block: 1px; }
   .page .choose { min-height: 43px; padding: 10px; margin-top: 11px; }
@@ -446,6 +447,144 @@
   .tracker > div { gap: 4px; }
   .quick button svg { display: none; }
   .page .overview, .phaseName { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page *, .page *::before, .page *::after { animation: none !important; transition: none !important; }
+}
+
+/* Keep the active reply in view and keep both sets comparable on narrow screens. */
+.page .header button { white-space: nowrap; flex-shrink: 0; }
+.reasonText { font-size: 16px; font-weight: 675; }
+.guide { display: none; }
+.page .noteBox:has(.hintButton) { background: none; border: 0; padding: 0; box-shadow: none; margin-top: 5px; }
+.noteBox .hintButton { margin: auto; }
+.workspace[data-stage="reason"] .anchor { padding: 0; border: 0; background: none; justify-content: center; gap: 12px; }
+.workspace[data-stage="reason"] .anchor:has(.examples[open]) { background: #fff; padding: 16px; }
+.page .basis { margin: 8px auto 16px; }
+.page .remaining { font-size: 13px; }
+.bottomNav { max-width: 958px; }
+.page .deckHead { justify-content: center; }
+@media (min-width:761px) and (max-height:850px) {
+  .page { padding-bottom: 18px; }
+  .header { min-height: 56px; }
+  .brand { font-size: 20px; }
+  .mark { width: 39px; }
+  .rail { min-height: 42px; }
+  .intro { margin: 6px auto 15px; }
+  .page .intro h1 { font-size: 33px; }
+  .page .intro p { margin-top: 6px; font-size: 15px; }
+  .anchor { padding: 9px 16px; }
+  .page .incoming { font-size: 18px; margin: 2px 0 0; }
+  .page .caption { margin: 10px auto; }
+  .deck { padding: 14px 17px; border-radius: 20px; }
+  .deckHead { margin-bottom: 9px; }
+  .deckHead h2 > span { height: 30px; font-size: 15px; border-radius: 11px; }
+  .line, .page .lineButton { padding: 8px 12px; min-height: 40px; }
+  .or { padding-block: 0; }
+  .page .choose { min-height: 43px; padding: 10px; margin-top: 11px; }
+  .otherChoices { margin-top: 11px; }
+  .otherChoices button { min-height: 40px; }
+  .bottomNav { margin-top: 7px; }
+  .board { padding: 15px 17px; }
+  .boardHead { margin-bottom: 7px; }
+  .quick { margin-bottom: 13px; }
+  .quick button { padding: 8px 10px; }
+  .detailList { gap: 5px; }
+  .detailList button { padding: 6px 10px; min-height: 44px; }
+  .detailList button small { margin-top: 0; }
+  .board .hintButton { margin: 0 auto -7px; min-height: 37px; }
+  .workspace[data-stage="facts"] .bottomNav, .workspace[data-stage="reason"] .bottomNav {
+    padding: 6px 8px; border-radius: 14px; background: #f8f8fcf7;
+  }
+}
+@media (max-width:760px) {
+  .header { min-height: 59px; }
+  .page .intro p { margin-top: 6px; }
+  .intro { margin: 8px auto 14px; }
+  .rail { min-height: 41px; }
+  .workspace:not([data-stage="summary"]) { padding-bottom: 50px; }
+  .workspace[data-stage="voice"] { padding-bottom: 0; }
+  .workspace[data-stage="reason"] .bottomNav, .workspace[data-stage="facts"] .bottomNav {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 4; margin: 0;
+    box-shadow: 0 -6px 22px #2c24570a;
+  }
+  .page .remaining { display: block; max-width: 34%; font-size: 12px; line-height: 1.3; }
+  .page .intro h1 { font-size: clamp(24px,6.7vw,31px); line-height: 1.15; }
+  .workspace[data-stage="facts"] .intro { margin-bottom: 11px; }
+  .intro p { line-height: 1.38; }
+  .detailGrid { gap: 10px; }
+  .page .focus { padding: 13px; }
+  .page .known { margin-top: 6px; font-size: 14px; }
+  .page .rule { font-size: 13px; line-height: 1.36; }
+  .page .reply { padding: 10px 14px; margin: 11px 0 8px 14px; border-radius: 16px 16px 4px; }
+  .page .reply p { font-size: 18px; margin-top: 3px; }
+  .tally { display: none; }
+  .tracker button { min-height: 38px; }
+  .tracker { margin-bottom: -2px; }
+  .page .board { padding: 13px; }
+  .boardHead { margin-bottom: 8px; }
+  .quick { margin-bottom: 15px; gap: 8px; }
+  .quick button { min-height: 46px; padding: 10px; justify-content: center; gap: 5px; }
+  .quick button small, .detailList button small { display: none; }
+  .detailList { display: flex; gap: 6px; flex-flow: row wrap; }
+  .detailList button { flex: 1 1 45%; padding: 8px 9px; gap: 7px; font-size: 14px; line-height: 1.26; min-height: 45px; }
+  .tick { width: 17px; height: 17px; border-radius: 5px; }
+  .tick svg { width: 14px; }
+  .page .board .hintButton { margin-top: 1px; }
+  .guide { display: block; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .page .note, .tips { scroll-margin-bottom: 110px; }
+  .workspace .bottomNav .primary { min-width: 26%; }
+  .page .note { min-height: 70px; }
+}
+@media (max-width:640px) {
+  .page { padding-inline: 12px; }
+  .header { min-height: 54px; gap: 7px; }
+  .mark { width: 32px; }
+  .practice { font-size: 11px; }
+  .resetText { display:none; }
+  .header > .quiet { width: 38px; }
+  .header > .quiet svg { width: 19px; height: 19px; }
+  .header .saved { font-size: 11px; line-height: 1.2; text-align: right; }
+  .headerActions { margin-left: auto; }
+  .page .intro p { font-size: 14px; }
+  .page .anchor { display: block; padding: 11px 13px; }
+  .page .incoming { font-size: 17px; line-height: 1.32; }
+  .page .examples { margin-top: 6px; }
+  .examples summary { min-height: 35px; padding: 6px 10px; font-size: 13px; }
+  .workspace[data-stage="reason"] .anchor { text-align: center; }
+  .workspace[data-stage="reason"] .examples summary { margin-inline: auto; }
+  .reasonText { font-size: 15px; }
+  .page .caption { font-size: 13px; margin: 11px auto; }
+  .deck { border-radius: 18px; padding: 11px 9px; }
+  .deckHead { margin-bottom: 10px; }
+  .line, .page .lineButton { padding: 9px 8px; font-size: 15px; line-height: 1.36; }
+  .page .lineButton { position: relative; display: block; }
+  .page .lineButton svg { display: none; }
+  .tag { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .or { padding: 1px; text-align: center; font-size: 11px; }
+  .page .choose { padding: 11px 5px; font-size: 14px; gap: 6px; border-radius: 12px; }
+  .page .choose svg { width: 16px; }
+  .otherChoices { margin-top: 12px; }
+  .page .helper { margin-top: 6px; }
+  .page .choiceRow { gap: 5px; }
+  .choiceRow button { padding: 9px 10px; }
+  .page .bottomNav { margin-inline: -12px; }
+  .page .basis { margin: 9px auto 13px; }
+  .page .noteBox { margin-top: 9px; padding: 12px; }
+  .noteBox label { font-size: 14px; }
+}
+@media (max-width:370px) {
+  .page .choiceRow button { padding: 7px; font-size: 13px; }
+  .page .quick button, .page .detailList button { font-size: 13px; }
+  .page .quick button { padding: 7px; }
+  .page .rail { gap: 8px; }
+  .tracker { gap: 10px; }
+  .tracker > div { gap: 4px; }
+  .tracker button { width: 32px; }
+  .header .saved svg { display: none; }
+  .brand { font-size: 0; }
+  .page .choose { font-size: 13px; }
+  .page .choose svg { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .page *, .page *::before, .page *::after { animation: none !important; transition: none !important; }

@@ -40,10 +40,10 @@ const basisOptions: { value: Basis; label: string }[] = [
 ];
 const details: { value: Flag; label: string; hint: string }[] = [
   { value: "proposal", label: "Suggests a plan", hint: "Offers an idea or an option." },
-  { value: "uncertainty", label: "Asks or sounds unsure", hint: "Checks a detail or admits she isn’t sure." },
-  { value: "history", label: "Invents a memory", hint: "Assumes they did something together before." },
-  { value: "conflict", label: "Contradicts what’s given", hint: "Goes against the message or a listed fact." },
-  { value: "assertion", label: "Assumes another detail", hint: "States a new fact, habit or commitment without support." },
+  { value: "uncertainty", label: "Checks or sounds unsure", hint: "Checks a detail or admits she isn’t sure." },
+  { value: "history", label: "Invents a shared memory", hint: "Assumes they did something together before." },
+  { value: "conflict", label: "Goes against a fact", hint: "Goes against the message or a listed fact." },
+  { value: "assertion", label: "Assumes a new detail", hint: "States a new fact, habit or commitment without support." },
 ];
 
 function emptyAnswers(packet: Packet): Answers {
@@ -584,7 +584,7 @@ function Frame({ children, right, demo = false }: { children: ReactNode; right?:
   return <main className={styles.page}>
     <header className={styles.header}>
       <div className={styles.brand}><Mark/>Reply check</div>
-      {demo ? <span className={styles.practice}><Icon name="spark" size={15}/>Practice · Nothing saves</span> : null}
+      {demo ? <span className={styles.practice}><Icon name="spark" size={15}/>Practice · No saves</span> : null}
       {right}
     </header>
     {children}
@@ -600,7 +600,7 @@ function Context({ item, showFacts = false }: { item: Situation; showFacts?: boo
     </p>)}
     {showFacts && <div className={styles.known}>
       {facts.length > 0 ? <><h3>What you know</h3><ul>{facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul></>
-        : <p><strong>There’s no extra background.</strong> Use just the incoming text. You don’t need to remember anything else.</p>}
+        : <p><strong>No extra facts.</strong> The message is all you have.</p>}
       {item.supplied_state.authority && <p className={styles.rule}>{item.supplied_state.authority}</p>}
     </div>}
   </div>;
@@ -631,6 +631,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
   const [cursor, setCursor] = useState<Step>(() => firstOpen(packet, answers));
   const [returnTo, setReturnTo] = useState<Step | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [showNote, setShowNote] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const lastClick = useRef(0);
   const { stage, position, reply } = cursor;
@@ -643,15 +644,20 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
   const marked = [...row.A, ...row.B].filter((tags) => tags.length > 0).length;
   const inFacts = stage === "facts";
   const inReason = stage === "reason";
+  const typedNote = row.note.replace(/^\[Set [AB] · Reply [123]\](?:\n|$)/, "");
+  const noteExpanded = showNote || !!typedNote;
   const doneHere = voiceComplete(row) ? 1 + marked : marked;
 
   function go(destination: Step) {
     if (locked) return;
     setDetailsOpen(false);
+    setShowNote(false);
     setCursor(destination);
     requestAnimationFrame(() => {
       title.current?.focus({ preventScroll: true });
-      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      if (!inFacts || destination.stage !== "facts" || destination.position !== position || window.innerWidth <= 760) {
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      }
     });
   }
 
@@ -695,11 +701,11 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
     go(complete(current) ? step("voice", index) : remaining(current, index));
   }
 
-  const prompt = stage === "voice" ? (demo ? "Which set sounds more like Jo?" : "Which set sounds more like her?") :
-    inReason ? "What tipped you off?" : inFacts ? "What does this reply do?" :
+  const prompt = stage === "voice" ? (demo ? "Which sounds more like Jo?" : "Which sounds more like her?") :
+    inReason ? "What tipped you off?" : inFacts ? "What’s in this reply?" :
     allDone ? "Ready to finish?" : "Your progress";
 
-  return <div className={styles.workspace}>
+  return <div className={styles.workspace} data-stage={stage}>
     <div className={styles.rail}>
       <button className={styles.overview} type="button" disabled={locked || stage === "summary"} onClick={overview}>
         <Icon name="list" size={17}/>{stage === "summary" ? "All situations" : "Situation " + (position + 1) + " of " + count}
@@ -719,29 +725,30 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
     <div className={styles.scene} key={stage + "-" + position}>
       <div className={styles.intro}>
         <h1 tabIndex={-1} ref={title}>{prompt}</h1>
-        {stage === "voice" && <p>Both sets are ways {demo ? "Jo" : "she"} might answer <strong>one text.</strong> Each line is a separate possible reply.</p>}
-        {inReason && <p>You chose <strong>{voiceOptions.find((o) => o.value === row.voice)?.label}</strong>. A single example is enough.</p>}
-        {inFacts && <p>Use only what’s shown here. If you can’t tell, that’s a useful answer too.</p>}
+        {stage === "voice" && <p>Both sets answer <strong>one text.</strong> Each line is a separate way {demo ? "Jo" : "she"} might reply.</p>}
+        {inReason && <p>You chose <strong>{voiceOptions.find((o) => o.value === row.voice)?.label}</strong>. Tap the line that stood out or write a few words.</p>}
+        {inFacts && <p>Just use what’s shown. No need to guess.</p>}
         {stage === "summary" && <p>{allDone ? "You can still change any answer." : "Pick up where you left off or revisit a situation."}</p>}
       </div>
 
       {!inFacts && stage !== "summary" && <>
-        <div className={styles.anchor}><Context item={item}/><Examples packet={packet} demo={demo}/></div>
+        <div className={styles.anchor}>
+          {inReason ? <span className={styles.reasonText}>What helped you decide?</span> : <Context item={item}/>}
+          <Examples packet={packet} demo={demo}/>
+        </div>
         {inReason && <fieldset className={styles.basis} disabled={locked}>
-          <legend>What helped you decide?</legend>
+          <legend className={styles.srOnly}>What helped you decide?</legend>
           <div className={styles.choiceRow}>
             {basisOptions.map(({ value, label }) => <button type="button" key={value}
               aria-pressed={row.basis === value} onClick={() => edit((prev) => ({ ...prev, basis: value }))}>
               {row.basis === value && <Icon name="check" size={16}/>}{label}</button>)}
           </div>
         </fieldset>}
-        {inReason ? <p className={styles.caption}>Tap the line that helped you decide, or write a few words below.</p> :
-          <p className={styles.caption}>Listen for her usual wording, humor and rhythm. You’ll check details later.</p>}
+        {!inReason && <p className={styles.caption}>Go by her wording and rhythm. We’ll check the details later.</p>}
         <div className={styles.pair}>
           {sides.map((group) => <section className={styles.deck} key={group} aria-label={"Set " + group} data-picked={row.voice === group && !inReason}>
             <div className={styles.deckHead}>
-              <h2><span>{group}</span> Set {group}</h2>
-              <small>3 possible replies</small>
+              <h2><span>Set {group}</span></h2>
             </div>
             <div className={styles.variants}>
               {item[group].map((text, i) => {
@@ -768,12 +775,17 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
             <button type="button" disabled={locked} aria-pressed={row.voice === "tie"} onClick={() => chooseVoice("tie")}>Both fit equally</button>
             <button type="button" disabled={locked} aria-pressed={row.voice === "insufficient"} onClick={() => chooseVoice("insufficient")}>I can’t tell</button>
           </div>
-          <p className={styles.helper}>Choose a tie if both fit. Choose “I can’t tell” if you don’t have enough to go on.</p>
+          <p className={styles.helper}>Only pick a tie if both sound like her.</p>
         </> : <div className={styles.noteBox}>
-          <label htmlFor="review-note">What stood out? <span>{row.note.trim() ? "Example recorded" : "A line above or a short note"}</span></label>
-          <textarea className={styles.note} id="review-note" rows={2} maxLength={800} disabled={locked}
-            value={row.note} onChange={(ev) => { const note = ev.target.value; edit((prev) => ({ ...prev, note })); }}
-            placeholder="A phrase, a habit, the way she jokes…" />
+          {!noteExpanded && <button type="button" className={styles.hintButton} disabled={locked} onClick={() => setShowNote(true)}>
+            <Icon name="pen" size={16}/>{row.note.trim() ? "Add a note (optional)" : "Write a note instead"}
+          </button>}
+          {noteExpanded && <>
+            <label htmlFor="review-note">What stood out? <span>A few words are enough</span></label>
+            <textarea className={styles.note} id="review-note" rows={2} maxLength={800} disabled={locked}
+              value={row.note} onChange={(ev) => { const note = ev.target.value; edit((prev) => ({ ...prev, note })); }}
+              placeholder="A phrase, a habit, the way she jokes…" />
+          </>}
         </div>}
       </>}
 
@@ -793,7 +805,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
                 {answer.length > 0 && reply !== g * 3 + i ? <Icon name="check" size={16}/> : i + 1}
               </button>)}</div>)}
           </nav>
-          <div className={styles.tally} role="status">{marked} of 6 checked · Each reply starts from the same text</div>
+          <div className={styles.tally} role="status">{marked} of 6 checked</div>
           {row.voice === "insufficient" && <details className={styles.optionalNote}>
             <summary>Optional note about voice</summary>
             <textarea className={styles.note} aria-label="Optional note about voice" maxLength={800} rows={2} value={row.note} disabled={locked}
@@ -806,10 +818,10 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
           <div className={styles.quick}>
             <button type="button" disabled={locked} aria-pressed={marks.includes("clear")}
               onClick={(ev) => quick("clear", ev.detail > 1)}>
-              <span>Just a reply<small>No other label applies</small></span><Icon name="arrow"/></button>
+              <span>Just a reply<small>Nothing else applies</small></span><Icon name="arrow"/></button>
             <button type="button" disabled={locked} aria-pressed={marks.includes("unclear")}
               onClick={(ev) => quick("unclear", ev.detail > 1)}>
-              <span>I can’t tell<small>Leave it unresolved</small></span><Icon name="arrow"/></button>
+              <span>I can’t tell<small>Leave unresolved</small></span><Icon name="arrow"/></button>
           </div>
           <div className={styles.boardHead}>
             <h2>Or mark what fits</h2><span>Choose any that apply</span>
@@ -826,6 +838,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
             <Icon name="help" size={16}/> {detailsOpen ? "Hide examples" : "Show me the difference"}
           </button>
           {detailsOpen && <div className={styles.tips}>
+            <div className={styles.guide}>{details.map((d) => <p key={d.value}><strong>{d.label}.</strong> {d.hint}</p>)}</div>
             <p>“Want to meet at noon?” suggests a plan.</p>
             <p>“Did we say noon?” checks a detail.</p>
             <p>“We agreed on noon” assumes an agreement. Check whether the text supports it.</p>
@@ -857,11 +870,11 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
         </button>
         {stage === "voice" && <>
           {voiceComplete(row) && <button type="button" className={styles.subtle} disabled={locked} onClick={() => go(step("facts", position))}>See details<Icon name="arrow" size={16}/></button>}
-          <button type="button" className={styles.quiet} disabled={locked} onClick={() => position + 1 < count ? openItem(position + 1) : overview()}>Come back later</button>
+          <button type="button" className={styles.quiet} disabled={locked} onClick={() => position + 1 < count ? openItem(position + 1) : overview()}>Skip for now</button>
         </>}
         {inReason && <>
-          <span className={styles.remaining} role="status">{!row.basis ? "Choose what helped you." : !row.note.trim() ? "Pick a line or add a note." : "Voice choice complete"}</span>
-          <button type="button" className={styles.primary} disabled={locked || !voiceComplete(row)} onClick={() => go(step("facts", position))}>Check details<Icon name="arrow"/></button>
+          <span className={styles.remaining} role="status">{!row.basis ? "What helped?" : !row.note.trim() ? "Pick a line or add a note" : "Example added"}</span>
+          <button type="button" className={styles.primary} disabled={locked || !voiceComplete(row)} onClick={() => go(step("facts", position))}>Next<Icon name="arrow"/></button>
         </>}
         {inFacts && <>
           <button type="button" className={styles.quiet} disabled={locked} onClick={overview}>Overview</button>
@@ -1004,7 +1017,7 @@ function Practice() {
     setAnswers((prev) => ({ ...prev, items: { ...prev.items, [id]: change(prev.items[id]) } }));
   }
   function reset() { setVersion((v) => v + 1); setAnswers(emptyAnswers(practicePacket)); setFinished(false); window.scrollTo(0, 0); }
-  return <Frame demo right={<button className={styles.quiet} type="button" onClick={reset}>Restart</button>}>
+  return <Frame demo right={<button className={styles.quiet} type="button" aria-label="Restart practice" onClick={reset}><Icon name="undo" size={16}/><span className={styles.resetText}>Restart</span></button>}>
     {finished ? <section className={styles.gate}>
       <Mark finish/><h1>That’s the whole flow.</h1>
       <p>These two practice chats were fictional. No answers were saved or submitted.</p>
