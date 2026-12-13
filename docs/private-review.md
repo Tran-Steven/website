@@ -20,18 +20,14 @@ When two tabs edit the same draft, stale updates are rejected. The page preserve
 
 There is no browser localStorage, sessionStorage, file export, model invocation, inferred label, training action, or automation restart in this flow. In-memory edits that have not been acknowledged are not durable; the UI says so and warns before leaving.
 
-### Guided review
+### Testing a more expressive review
 
-The two groups present alternative answers to a single incoming message. Voice comes first. The reviewer can cite a particular line with a tap or type an example. A citation stores the selected set and reply number in the existing note field. Choosing a line records no inferred reason. A voice judgment still needs its own basis unless the reviewer cannot tell.
+Open `/review?practice=study&ntl-drawer-state=hidden` on this project's deploy preview. Older practice links lead to the same exercise. Production always uses the registered form. The rehearsal is isolated from authentication, saving, submission, the original answers and the receipt API. All prompts and replies in the rehearsal are fictional. Finish, reset or reload to clear local memory.
 
-Detail checks focus on one alternative at a time. The current message and any supplied facts stay nearby. Quick choices are exclusive and advance one reply. Multiple other observations may coexist. A reviewer can go back, skip a situation, reopen an unfinished step or check the overview before the separate final confirmation. The registered protocol, order, tag semantics, saving and submission locks are unchanged. Existing submissions never reopen.
+- Review each reply on its own before the optional comparison. Keep voice, conversational fit, confidence, evidence links, factual claims, suggestions and uncertainty separate. A reply can sound right while contradicting the conversation.
+- A blank means no response. “Can’t tell” records insufficient evidence. A note or a citation does not imply a rating. A preference can be slight even at high confidence. No preference is inferred from individual ratings. The overview exposes missing responses and preserves contradictory observations.
+- No part of this exercise exports labels or changes the original protocol. The fixed interleaving serves only the interface demonstration. Real collection would require a separately registered sample, instrument, placements, exclusion criteria and analysis plan. Never translate these choices into the previous rating schema.
 
-Two synthetic walkthroughs are available on the Netlify PR preview.
-
-- `/review?practice=quick` tries a shorter future format. Each fictional text has two possible replies and a single optional follow-up about style. No one has to verify facts or explain a choice. A preference here says nothing about factual accuracy. Using this design to collect evidence would require its own registered task and scoring rules.
-- `/review?practice=1` exercises the complete voice and detail flow with fictional examples and the existing answer requirements.
-
-Both require the preview build context and a matching project preview host. Each mounts a separate in-memory example and never starts the authenticated controller or sends answers. Finish, restart or reload to discard practice selections. The preview API stays closed. A production visit always uses the protected flow.
 
 ## Storage and access
 
