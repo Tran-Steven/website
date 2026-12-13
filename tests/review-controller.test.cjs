@@ -137,12 +137,59 @@ const context = vm.createContext({
   fetch: fakeFetch,
   console,
   Request,
-  URL,
+  URL, URLSearchParams,
 });
 const frontend = fs.readFileSync(path.join(__dirname, "../pages/review.tsx"), "utf8");
 const compiled = ts.transpileModule(frontend, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-vm.runInContext(compiled + "\nexports.testUseReview = useReview;", context);
+vm.runInContext(compiled + "\nexports.testUseReview = useReview; exports.flow = { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers };", context);
 hook = moduleObject.exports.testUseReview;
+
+function checkReviewFlow() {
+  const { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers } = moduleObject.exports.flow;
+  const original = emptyAnswers(syntheticPacket);
+  assert.equal(firstOpen(syntheticPacket, original).stage, "voice");
+  let a = withVoice(original.items["synthetic-0"], "A");
+  assert.equal(a.note, "");
+  assert.equal(a.basis, "");
+  assert.equal(remaining(a, 0).stage, "reason");
+  const marker = cite("", "B3");
+  assert.equal(marker, "[Set B · Reply 3]");
+  assert.equal(cite(marker, "B3"), "");
+  assert.equal(cite(cite("My own words", "B3"), "A1"), "[Set A · Reply 1]\nMy own words");
+  assert.equal(cite("a".repeat(800), "A1"), "a".repeat(800));
+  assert.equal(cite("my text", "C3"), "my text");
+  a = { ...a, basis: "personal", note: marker };
+  assert.equal(remaining(a, 0).stage, "facts");
+  a = withFlag(a, 0, "proposal");
+  a = withFlag(a, 0, "uncertainty");
+  assert.deepEqual(clone(a.A[0]), ["proposal", "uncertainty"]);
+  a = withFlag(a, 0, "unclear");
+  assert.deepEqual(clone(a.A[0]), ["unclear"]);
+  assert.equal(remaining(a, 0).reply, 1);
+  assert.equal(a.A[1].length, 0);
+  a = withFlag(a, 0, "assertion");
+  assert.deepEqual(clone(a.A[0]), ["assertion"]);
+  for (let index = 1; index < 6; index++) a = withFlag(a, index, index === 5 ? "unclear" : "clear");
+  assert.equal(complete(a), true);
+  assert.equal(a.B[2][0], "unclear");
+  assert.equal(complete(original.items["synthetic-0"]), false);
+  const uncertain = withVoice(a, "insufficient");
+  assert.equal(uncertain.basis, "");
+  const done = { ...original, items: Object.fromEntries(syntheticPacket.items.map(({ id }) => [id, a])) };
+  assert.equal(firstOpen(syntheticPacket, done).stage, "summary");
+  done.items["synthetic-4"] = withFlag(a, 0, "assertion");
+  assert.deepEqual(clone(firstOpen(syntheticPacket, done, 6)), { stage: "facts", position: 4, reply: 0 });
+  const preview = "deploy-preview-11--cozy-licorice-364ca4.netlify.app";
+  assert.equal(demoAllowed("1", preview, "?practice=1"), true);
+  for (const [build, host, query] of [
+    ["0", preview, "?practice=1"], ["1", preview, ""], ["1", "transteven.com", "?practice=1"],
+    ["1", "cozy-licorice-364ca4.netlify.app", "?practice=1"], ["1", preview + ".example", "?practice=1"]
+  ]) assert.equal(demoAllowed(build, host, query), false);
+  process.stdout.write("PASS separate replies, neutral starts, examples, resume, exclusivity and practice boundary\n");
+}
+
+checkReviewFlow();
+
 
 async function run() {
   render();

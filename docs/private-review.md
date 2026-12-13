@@ -20,6 +20,14 @@ When two tabs edit the same draft, stale updates are rejected. The page preserve
 
 There is no browser localStorage, sessionStorage, file export, model invocation, inferred label, training action, or automation restart in this flow. In-memory edits that have not been acknowledged are not durable; the UI says so and warns before leaving.
 
+### Guided review
+
+The two groups present alternative answers to a single incoming message. Voice comes first. The reviewer can cite a particular line with a tap or type an example. A citation stores the selected set and reply number in the existing note field. Choosing a line records no inferred reason. A voice judgment still needs its own basis unless the reviewer cannot tell.
+
+Detail checks focus on one alternative at a time. The current message and any supplied facts stay nearby. Quick choices are exclusive and advance one reply. Multiple other observations may coexist. A reviewer can go back, skip a situation, reopen an unfinished step or check the overview before the separate final confirmation. The registered protocol, order, tag semantics, saving and submission locks are unchanged. Existing submissions never reopen.
+
+For a synthetic walkthrough, open `/review?practice=1` on the Netlify PR preview. Practice is guarded by the preview build context and a matched project preview host. It mounts only a fictional in-memory example. It never opens an authenticated controller or sends answers, and a reload starts over. The normal preview API stays closed. A production visit always uses the protected flow.
+
 ## Storage and access
 
 The server uses a site-wide Netlify Blobs store with strong reads and conditional writes. One encrypted state object holds the draft, immutable final response, and publication status so a draft/final race cannot reopen a submitted review. AES-256-GCM encrypts the packet and state using a separate runtime key; the storage key is authenticated as associated data. Netlify also encrypts storage and transport.

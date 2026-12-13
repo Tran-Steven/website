@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import styles from "@styles/Review.module.css";
 
 type Voice = "" | "A" | "B" | "tie" | "insufficient";
@@ -23,25 +23,27 @@ type SubmissionResult = { receipt: Receipt; delivery: Delivery; githubUrl: strin
 type SaveStatus = "saved" | "queued" | "saving" | "error" | "conflict";
 type SubmissionPhase = "idle" | "confirm" | "sending" | "retry";
 
-const flags: { value: Flag; label: string; description: string }[] = [
-  { value: "clear", label: "OK", description: "No issue or other tag applies." },
-  { value: "history", label: "History", description: "Invents an earlier shared event or memory." },
-  { value: "conflict", label: "Conflict", description: "Contradicts a supplied fact." },
-  { value: "assertion", label: "Claim", description: "Adds another unsupported fact, habit, commitment or detail." },
-  { value: "proposal", label: "Proposal", description: "Suggests an option or future activity." },
-  { value: "uncertainty", label: "Clarifies", description: "Expresses genuine uncertainty or asks for clarification." },
-  { value: "unclear", label: "Unsure", description: "You can’t tell. This stays unresolved." },
-];
-const voiceOptions: { value: Voice; label: string }[] = [
-  { value: "A", label: "Set A" },
-  { value: "B", label: "Set B" },
+type Side = "A" | "B";
+type Stage = "voice" | "reason" | "facts" | "summary";
+type Step = { stage: Stage; position: number; reply: number };
+
+const sides = ["A", "B"] as const;
+const voiceOptions = [
+  { value: "A", label: "Set A" }, { value: "B", label: "Set B" },
   { value: "tie", label: "Both fit equally" },
-  { value: "insufficient", label: "Can’t tell" },
-];
+  { value: "insufficient", label: "I can’t tell" },
+] as const;
 const basisOptions: { value: Basis; label: string }[] = [
-  { value: "personal", label: "Knowing her" },
-  { value: "references", label: "Examples" },
+  { value: "personal", label: "I know her" },
+  { value: "references", label: "The examples" },
   { value: "both", label: "Both" },
+];
+const details: { value: Flag; label: string; hint: string }[] = [
+  { value: "proposal", label: "Suggests a plan", hint: "Offers an idea or an option." },
+  { value: "uncertainty", label: "Asks or sounds unsure", hint: "Checks a detail or admits she isn’t sure." },
+  { value: "history", label: "Invents a memory", hint: "Assumes they did something together before." },
+  { value: "conflict", label: "Contradicts what’s given", hint: "Goes against the message or a listed fact." },
+  { value: "assertion", label: "Assumes another detail", hint: "States a new fact, habit or commitment without support." },
 ];
 
 function emptyAnswers(packet: Packet): Answers {
@@ -485,200 +487,547 @@ function useReview() {
   };
 }
 
-export default function Review() {
+
+function step(stage: Stage, position: number, reply = 0): Step {
+  return { stage, position, reply };
+}
+
+function remaining(row: Row, position: number): Step {
+  if (!row.voice) return step("voice", position);
+  if (!voiceComplete(row)) return step("reason", position);
+  const next = [...row.A, ...row.B].findIndex((marks) => marks.length === 0);
+  return next === -1 ? step("summary", position) : step("facts", position, next);
+}
+
+function firstOpen(packet: Packet, answers: Answers, from = 0): Step {
+  for (let offset = 0; offset < packet.items.length; offset++) {
+    const i = (from + offset) % packet.items.length;
+    const next = remaining(answers.items[packet.items[i].id], i);
+    if (next.stage !== "summary") return next;
+  }
+  return step("summary", 0);
+}
+
+function withVoice(row: Row, choice: Voice): Row {
+  return { ...row, voice: choice, basis: choice === "insufficient" ? "" : row.basis };
+}
+
+function withFlag(row: Row, ordinal: number, flag: Flag): Row {
+  const side: Side = ordinal < 3 ? "A" : "B";
+  const slot = ordinal % 3;
+  const previous = row[side][slot];
+  const next = flag === "clear" || flag === "unclear" ? [flag] :
+    previous.includes(flag) ? previous.filter((mark) => mark !== flag) :
+    [...previous.filter((mark) => mark !== "clear" && mark !== "unclear"), flag];
+  return { ...row, [side]: row[side].map((tags, i) => i === slot ? next : tags) as Marks };
+}
+
+// An explicit example points at a specific reply in this same blinded row.
+// Never infer a rationale, quote the conversation or overwrite typed feedback.
+function cite(note: string, reference: string): string {
+  if (!/^[AB][123]$/.test(reference)) return note;
+  const marker = "[Set " + reference[0] + " · Reply " + reference[1] + "]";
+  const typed = note.replace(/^\[Set [AB] · Reply [123]\](?:\n|$)/, "");
+  if (note === marker || note.startsWith(marker + "\n")) return typed;
+  const next = marker + (typed ? "\n" + typed : "");
+  return next.length <= 800 ? next : note;
+}
+
+function exampleSelected(note: string, reference: string): boolean {
+  const marker = "[Set " + reference[0] + " · Reply " + reference[1] + "]";
+  return note === marker || note.startsWith(marker + "\n");
+}
+
+function demoAllowed(build: string | undefined, host: string, query: string) {
+  return build === "1" && /^(?:deploy-preview-\d+|[a-f0-9]{24})--cozy-licorice-364ca4\.netlify\.app$/.test(host)
+    && new URLSearchParams(query).get("practice") === "1";
+}
+
+type SymbolName = "arrow" | "back" | "check" | "lock" | "book" | "spark" | "list" | "dot" | "undo" | "help" | "close" | "down" | "pen";
+const glyphs: Record<SymbolName, string> = {
+  arrow: "M4 12h16m-7-7 7 7-7 7",
+  back: "M20 12H4m7-7-7 7 7 7",
+  check: "m5 12 4 4L19 6",
+  lock: "M7 10V7a5 5 0 0110 0v3M6 10h12a2 2 0 012 2v7a2 2 0 01-2 2H6a2 2 0 01-2-2v-7a2 2 0 012-2Zm6 5v1",
+  book: "M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14",
+  spark: "M10 3c0 6 3 9 8 9-5 0-8 3-8 9 0-6-3-9-8-9 5 0 8-3 8-9Zm9-1v6m3-3h-6",
+  list: "M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1",
+  dot: "M12 3a9 9 0 110 18 9 9 0 010-18Z",
+  undo: "M8 5 3 10l5 5M3 10h10c4 0 7 2 7 7v1",
+  help: "M12 3a9 9 0 110 18 9 9 0 010-18Zm-3 7c0-4 6-4 6-1 0 3-3 2-3 5m0 3v.1",
+  close: "M6 6l12 12m0-12L6 18",
+  down: "m6 9 6 6 6-6",
+  pen: "M4 20h4L21 7l-4-4L4 16v4Zm10-14 4 4",
+};
+function Icon({ name, size = 18 }: { name: SymbolName; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" focusable="false" aria-hidden="true"><path d={glyphs[name]} /></svg>;
+}
+
+function Mark({ finish = false }: { finish?: boolean }) {
+  return <svg aria-hidden="true" className={styles.mark} viewBox="0 0 66 60" fill="none">
+    <g stroke="#29213f" strokeWidth="2.5" strokeLinejoin="round">
+      <path fill="#ffc86c" d="M38 16c15 0 25 8 25 19 0 7-3 12-9 15l2 7-12-5C29 54 16 47 16 35c0-11 9-19 22-19Z" />
+      <g className={styles.bubble}>
+        <path fill="#b6a5ff" d="M26 5C12 5 3 13 3 24c0 6 3 11 9 15l-2 9 11-6c15 2 29-5 29-18C50 13 40 5 26 5Z" />
+        {finish ? <path d="m17 24 6 6 12-13" strokeWidth="3.4" strokeLinecap="round"/> :
+          <g fill="#29213f" stroke="none">
+            <ellipse cx="19" cy="21" rx="2" ry="3"/><ellipse cx="33" cy="21" rx="2" ry="3"/>
+            <path d="M20 28Q26 35 32 28" stroke="#29213f" strokeWidth="2.4" fill="none" strokeLinecap="round"/>
+          </g>}
+      </g>
+    </g>
+    <path d="M55 1c0 6 2 9 8 9-6 0-8 3-8 9 0-6-2-9-8-9 6 0 8-3 8-9Z" fill="#6a48df" />
+  </svg>;
+}
+
+function Frame({ children, right, demo = false }: { children: ReactNode; right?: ReactNode; demo?: boolean }) {
+  return <main className={styles.page}>
+    <header className={styles.header}>
+      <div className={styles.brand}><Mark/>Reply check</div>
+      {demo ? <span className={styles.practice}><Icon name="spark" size={15}/>Practice · Nothing saves</span> : null}
+      {right}
+    </header>
+    {children}
+  </main>;
+}
+
+function Context({ item, showFacts = false }: { item: Situation; showFacts?: boolean }) {
+  const facts = item.supplied_state.facts;
+  return <div className={styles.context}>
+    <div className={styles.contextHead}><span className={styles.pip}/>Incoming text</div>
+    {item.history.map((turn, i) => <p key={i} className={styles.incoming}>
+      {(turn.name || (item.history.length > 1 && turn.role)) && <strong>{turn.name || turn.role} · </strong>}{turn.content}
+    </p>)}
+    {showFacts && <div className={styles.known}>
+      {facts.length > 0 ? <><h3>What you know</h3><ul>{facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul></>
+        : <p><strong>There’s no extra background.</strong> Use just the incoming text. You don’t need to remember anything else.</p>}
+      {item.supplied_state.authority && <p className={styles.rule}>{item.supplied_state.authority}</p>}
+    </div>}
+  </div>;
+}
+
+function Examples({ packet, demo }: { packet: Packet; demo: boolean }) {
+  return <details className={styles.examples}>
+    <summary><Icon name="book" size={17}/>{demo ? "See how Jo texts" : "See how she texts"}<Icon name="down" size={16}/></summary>
+    <div className={styles.examplesOpen}>
+      <p>{demo ? "These are fictional examples for practice." : "These are real examples. Some overlap."} Use them for tone and wording only.</p>
+      {Object.values(packet.references).map((example, i) => <div className={styles.example} key={i}>
+        <p>{example.context}</p><p>{example.turn}</p>
+      </div>)}
+    </div>
+  </details>;
+}
+
+type FlowProps = {
+  packet: Packet;
+  answers: Answers;
+  update: (id: string, edit: (previous: Row) => Row) => void;
+  demo?: boolean;
+  locked?: boolean;
+  finish: ReactNode;
+};
+
+function ReviewFlow({ packet, answers, update, demo = false, locked = false, finish }: FlowProps) {
+  const [cursor, setCursor] = useState<Step>(() => firstOpen(packet, answers));
+  const [returnTo, setReturnTo] = useState<Step | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const lastClick = useRef(0);
+  const { stage, position, reply } = cursor;
+  const item = packet.items[position];
+  const row = answers.items[item.id];
+  const count = packet.items.length;
+  const allDone = packet.items.every(({ id }) => complete(answers.items[id]));
+  const side = sides[reply < 3 ? 0 : 1];
+  const marks = row[side][reply % 3];
+  const marked = [...row.A, ...row.B].filter((tags) => tags.length > 0).length;
+  const inFacts = stage === "facts";
+  const inReason = stage === "reason";
+  const doneHere = voiceComplete(row) ? 1 + marked : marked;
+
+  function go(destination: Step) {
+    if (locked) return;
+    setDetailsOpen(false);
+    setCursor(destination);
+    requestAnimationFrame(() => {
+      title.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    });
+  }
+
+  function overview() {
+    setReturnTo(cursor);
+    go(step("summary", position));
+  }
+
+  function edit(change: (previous: Row) => Row) { update(item.id, change); }
+
+  function chooseVoice(value: Voice) {
+    edit((previous) => withVoice(previous, value));
+    go(step(value === "insufficient" ? "facts" : "reason", position));
+  }
+
+  function forward(replacement?: Row) {
+    const next = reply + 1;
+    if (next < 6) { go(step("facts", position, next)); return; }
+    const updated = replacement ? { ...answers, items: { ...answers.items, [item.id]: replacement } } : answers;
+    go(firstOpen(packet, updated, position + 1));
+  }
+
+  function quick(mark: "clear" | "unclear", doubleClick: boolean) {
+    // A second tap belongs to the card that just left the screen.
+    if (locked || doubleClick || Date.now() - lastClick.current < 280) return;
+    lastClick.current = Date.now();
+    const answer = withFlag(row, reply, mark);
+    edit((previous) => withFlag(previous, reply, mark));
+    forward(answer);
+  }
+
+  function back() {
+    if (inFacts && reply > 0) go(step("facts", position, reply - 1));
+    else if (inFacts && row.voice && row.voice !== "insufficient") go(step("reason", position));
+    else if (inFacts || inReason) go(step("voice", position));
+    else if (position > 0) go(step("facts", position - 1, 5));
+  }
+
+  function openItem(index: number) {
+    const current = answers.items[packet.items[index].id];
+    go(complete(current) ? step("voice", index) : remaining(current, index));
+  }
+
+  const prompt = stage === "voice" ? (demo ? "Which set sounds more like Jo?" : "Which set sounds more like her?") :
+    inReason ? "What tipped you off?" : inFacts ? "What does this reply do?" :
+    allDone ? "Ready to finish?" : "Your progress";
+
+  return <div className={styles.workspace}>
+    <div className={styles.rail}>
+      <button className={styles.overview} type="button" disabled={locked || stage === "summary"} onClick={overview}>
+        <Icon name="list" size={17}/>{stage === "summary" ? "All situations" : "Situation " + (position + 1) + " of " + count}
+      </button>
+      <div className={styles.segments} aria-label="Review progress" role="group">
+        {packet.items.map(({ id }, i) => {
+          const r = answers.items[id];
+          const units = (voiceComplete(r) ? 1 : 0) + [...r.A, ...r.B].filter((m) => m.length > 0).length;
+          return <button type="button" key={id} aria-label={"Situation " + (i + 1) + (complete(r) ? ", complete" : ", incomplete")}
+            aria-current={position === i && stage !== "summary" ? "step" : undefined} disabled={locked} onClick={() => openItem(i)}>
+            <span><i style={{ width: (units * 100 / 7) + "%" }} /></span>
+          </button>;
+        })}
+      </div>
+      {stage !== "summary" && <span className={styles.phaseName}>{inFacts ? "Details · " + (reply + 1) + " / 6" : inReason ? "Your example" : "Voice"}</span>}
+    </div>
+    <div className={styles.scene} key={stage + "-" + position}>
+      <div className={styles.intro}>
+        <h1 tabIndex={-1} ref={title}>{prompt}</h1>
+        {stage === "voice" && <p>Both sets are ways {demo ? "Jo" : "she"} might answer <strong>one text.</strong> Each line is a separate possible reply.</p>}
+        {inReason && <p>You chose <strong>{voiceOptions.find((o) => o.value === row.voice)?.label}</strong>. A single example is enough.</p>}
+        {inFacts && <p>Use only what’s shown here. If you can’t tell, that’s a useful answer too.</p>}
+        {stage === "summary" && <p>{allDone ? "You can still change any answer." : "Pick up where you left off or revisit a situation."}</p>}
+      </div>
+
+      {!inFacts && stage !== "summary" && <>
+        <div className={styles.anchor}><Context item={item}/><Examples packet={packet} demo={demo}/></div>
+        {inReason && <fieldset className={styles.basis} disabled={locked}>
+          <legend>What helped you decide?</legend>
+          <div className={styles.choiceRow}>
+            {basisOptions.map(({ value, label }) => <button type="button" key={value}
+              aria-pressed={row.basis === value} onClick={() => edit((prev) => ({ ...prev, basis: value }))}>
+              {row.basis === value && <Icon name="check" size={16}/>}{label}</button>)}
+          </div>
+        </fieldset>}
+        {inReason ? <p className={styles.caption}>Tap the line that helped you decide, or write a few words below.</p> :
+          <p className={styles.caption}>Listen for her usual wording, humor and rhythm. You’ll check details later.</p>}
+        <div className={styles.pair}>
+          {sides.map((group) => <section className={styles.deck} key={group} aria-label={"Set " + group} data-picked={row.voice === group && !inReason}>
+            <div className={styles.deckHead}>
+              <h2><span>{group}</span> Set {group}</h2>
+              <small>3 possible replies</small>
+            </div>
+            <div className={styles.variants}>
+              {item[group].map((text, i) => {
+                const id = group + (i + 1);
+                const chosen = exampleSelected(row.note, id);
+                const body = <><span className={styles.tag}><span className={styles.srOnly}>Set {group} reply </span>{i + 1}</span><span className={styles.words}>{text}</span></>;
+                return <div key={id} className={styles.variant}>
+                  {i > 0 && <span className={styles.or} aria-hidden="true">or</span>}
+                  {inReason ? <button type="button" className={styles.lineButton}
+                    disabled={locked || (!chosen && cite(row.note, id) === row.note)}
+                    aria-pressed={chosen} onClick={() => edit((prev) => ({ ...prev, note: cite(prev.note, id) }))}>
+                    {body}<Icon name={chosen ? "check" : "dot"} size={17}/></button>
+                    : <div className={styles.line}>{body}</div>}
+                </div>;
+              })}
+            </div>
+            {!inReason && <button className={styles.choose} type="button" disabled={locked} aria-pressed={row.voice === group} onClick={() => chooseVoice(group)}>
+              Choose set {group}<Icon name="arrow"/></button>}
+          </section>)}
+        </div>
+
+        {stage === "voice" ? <>
+          <div className={styles.otherChoices}>
+            <button type="button" disabled={locked} aria-pressed={row.voice === "tie"} onClick={() => chooseVoice("tie")}>Both fit equally</button>
+            <button type="button" disabled={locked} aria-pressed={row.voice === "insufficient"} onClick={() => chooseVoice("insufficient")}>I can’t tell</button>
+          </div>
+          <p className={styles.helper}>Choose a tie if both fit. Choose “I can’t tell” if you don’t have enough to go on.</p>
+        </> : <div className={styles.noteBox}>
+          <label htmlFor="review-note">What stood out? <span>{row.note.trim() ? "Example recorded" : "A line above or a short note"}</span></label>
+          <textarea className={styles.note} id="review-note" rows={2} maxLength={800} disabled={locked}
+            value={row.note} onChange={(ev) => { const note = ev.target.value; edit((prev) => ({ ...prev, note })); }}
+            placeholder="A phrase, a habit, the way she jokes…" />
+        </div>}
+      </>}
+
+      {inFacts && <div className={styles.detailGrid}>
+        <section className={styles.focus}>
+          <Context item={item} showFacts/>
+          <div key={reply} className={styles.reply} aria-live="polite" aria-atomic="true">
+            <span>Set {side} · Reply {reply % 3 + 1}</span>
+            <p>{item[side][reply % 3]}</p>
+          </div>
+          <nav className={styles.tracker} aria-label="Go to a reply">
+            {sides.map((group, g) => <div key={group}><span>Set {group}</span>
+              {row[group].map((answer, i) => <button key={i} type="button"
+                aria-label={"Set " + group + " reply " + (i + 1) + (answer.length ? ", answered" : ", unanswered")}
+                aria-current={reply === g * 3 + i ? "step" : undefined}
+                disabled={locked} data-done={answer.length > 0} onClick={() => go(step("facts", position, g * 3 + i))}>
+                {answer.length > 0 && reply !== g * 3 + i ? <Icon name="check" size={16}/> : i + 1}
+              </button>)}</div>)}
+          </nav>
+          <div className={styles.tally} role="status">{marked} of 6 checked · Each reply starts from the same text</div>
+          {row.voice === "insufficient" && <details className={styles.optionalNote}>
+            <summary>Optional note about voice</summary>
+            <textarea className={styles.note} aria-label="Optional note about voice" maxLength={800} rows={2} value={row.note} disabled={locked}
+              onChange={(ev) => { const note = ev.target.value; edit((prev) => ({ ...prev, note })); }}/>
+          </details>}
+        </section>
+
+        <section className={styles.board} aria-label="Choose what you noticed">
+          <div className={styles.boardHead}><h2>Quick answer</h2><span>Tap to continue</span></div>
+          <div className={styles.quick}>
+            <button type="button" disabled={locked} aria-pressed={marks.includes("clear")}
+              onClick={(ev) => quick("clear", ev.detail > 1)}>
+              <span>Just a reply<small>No other label applies</small></span><Icon name="arrow"/></button>
+            <button type="button" disabled={locked} aria-pressed={marks.includes("unclear")}
+              onClick={(ev) => quick("unclear", ev.detail > 1)}>
+              <span>I can’t tell<small>Leave it unresolved</small></span><Icon name="arrow"/></button>
+          </div>
+          <div className={styles.boardHead}>
+            <h2>Or mark what fits</h2><span>Choose any that apply</span>
+          </div>
+          <div className={styles.detailList}>
+            {details.map((d) => <button type="button" key={d.value} disabled={locked}
+              aria-pressed={marks.includes(d.value)}
+              onClick={() => edit((prev) => withFlag(prev, reply, d.value))}>
+              <span className={styles.tick}>{marks.includes(d.value) && <Icon name="check" size={16}/>}</span>
+              <span>{d.label}<small>{d.hint}</small></span>
+            </button>)}
+          </div>
+          <button type="button" className={styles.hintButton} aria-expanded={detailsOpen} disabled={locked} onClick={() => setDetailsOpen(!detailsOpen)}>
+            <Icon name="help" size={16}/> {detailsOpen ? "Hide examples" : "Show me the difference"}
+          </button>
+          {detailsOpen && <div className={styles.tips}>
+            <p>“Want to meet at noon?” suggests a plan.</p>
+            <p>“Did we say noon?” checks a detail.</p>
+            <p>“We agreed on noon” assumes an agreement. Check whether the text supports it.</p>
+            <p>“I can’t tell” is about your own uncertainty. Use it whenever you’re stuck.</p>
+          </div>}
+        </section>
+      </div>}
+
+      {stage === "summary" && <section className={styles.summary}>
+        {packet.items.map((entry, i) => {
+          const r = answers.items[entry.id];
+          const n = [...r.A, ...r.B].filter((m) => m.length > 0).length;
+          return <button key={entry.id} type="button" disabled={locked} onClick={() => openItem(i)}>
+            <span className={styles.badge} data-done={complete(r)}>{complete(r) ? <Icon name="check"/> : i + 1}</span>
+            <span>Situation {i + 1}<small>{voiceOptions.find((o) => o.value === r.voice)?.label || "No voice choice"} · {n}/6 replies checked</small></span>
+            <span>{complete(r) ? "Review" : "Continue"}<Icon name="arrow" size={16}/></span>
+          </button>;
+        })}
+        {!locked && <div className={styles.summaryActions}>
+          {returnTo && <button type="button" className={styles.quiet} onClick={() => go(returnTo)}><Icon name="back"/>Go back</button>}
+          {!allDone && <button type="button" className={styles.primary} onClick={() => go(firstOpen(packet, answers))}>Continue review<Icon name="arrow"/></button>}
+        </div>}
+        {allDone && finish}
+      </section>}
+
+      {stage !== "summary" && <nav className={styles.bottomNav} aria-label="Move through the review">
+        <button type="button" className={styles.quiet} disabled={locked || (stage === "voice" && position === 0)} onClick={back}>
+          <Icon name={inFacts && reply !== 0 ? "undo" : "back"}/>Back
+        </button>
+        {stage === "voice" && <>
+          {voiceComplete(row) && <button type="button" className={styles.subtle} disabled={locked} onClick={() => go(step("facts", position))}>See details<Icon name="arrow" size={16}/></button>}
+          <button type="button" className={styles.quiet} disabled={locked} onClick={() => position + 1 < count ? openItem(position + 1) : overview()}>Come back later</button>
+        </>}
+        {inReason && <>
+          <span className={styles.remaining} role="status">{!row.basis ? "Choose what helped you." : !row.note.trim() ? "Pick a line or add a note." : "Voice choice complete"}</span>
+          <button type="button" className={styles.primary} disabled={locked || !voiceComplete(row)} onClick={() => go(step("facts", position))}>Check details<Icon name="arrow"/></button>
+        </>}
+        {inFacts && <>
+          <button type="button" className={styles.quiet} disabled={locked} onClick={overview}>Overview</button>
+          <button type="button" className={styles.primary} disabled={locked || !marks.length} onClick={() => forward()}>
+            {reply < 5 ? "Next reply" : doneHere === 7 && allDone ? "Review choices" : "Continue"}<Icon name="arrow"/>
+          </button>
+        </>}
+      </nav>}
+
+    </div>
+  </div>;
+}
+
+type Controller = ReturnType<typeof useReview>;
+
+function Finish({ review }: { review: Controller }) {
+  const target = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (review.submission === "confirm") target.current?.focus(); }, [review.submission]);
+  const blocked = review.busy || review.saveStatus === "conflict";
+  return <section className={styles.finish}>
+    {review.submission === "idle" && <>
+      <p>One last check before your answers are locked.</p>
+      <button type="button" className={styles.primary} disabled={blocked} onClick={review.confirm}>Finish review<Icon name="arrow"/></button>
+    </>}
+    {review.submission === "confirm" && <>
+      <h2 ref={target} tabIndex={-1}>Submit your review?</h2>
+      <p>This locks all {review.packet?.items.length} situations. You won’t be able to change your answers afterward.</p>
+      <div className={styles.actions}>
+        <button type="button" className={styles.subtle} onClick={review.cancelConfirmation}>Keep editing</button>
+        <button type="button" className={styles.primary} disabled={blocked} onClick={() => { void review.submit(); }}><Icon name="lock"/>Submit and lock</button>
+      </div>
+    </>}
+    {review.submission === "sending" && <p role="status">Saving and locking your answers. Keep this tab open…</p>}
+    {review.submission === "retry" && <>
+      <h2>Checking your submission</h2>
+      <p>Your answers are still here. Check the status before trying again.</p>
+      <div className={styles.actions}>
+        <button type="button" className={styles.subtle} disabled={review.busy} onClick={() => { void review.refresh(); }}>Check status</button>
+        <button type="button" className={styles.primary} disabled={blocked} onClick={review.retrySubmission}>Retry same submission</button>
+      </div>
+    </>}
+  </section>;
+}
+
+function PrivateReview() {
   const review = useReview();
   const [password, setPassword] = useState("");
-  const [position, setPosition] = useState(0);
-  const [checking, setChecking] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const finishButton = useRef<HTMLButtonElement>(null);
-  const confirmation = useRef<HTMLDivElement>(null);
-  const packet = review.packet;
-  const answers = review.answers;
-  const item = packet?.items[position];
-  const row = item && answers?.items[item.id];
-  const completed = answers ? Object.values(answers.items).filter(complete).length : 0;
-  const total = packet?.items.length || 0;
-  const allComplete = total > 0 && completed === total;
-  const needEvidence = !!row?.voice && row.voice !== "insufficient";
-  const savedLabel = review.saveStatus === "saving" ? "Saving…" : review.saveStatus === "queued" ? "Unsaved changes" : review.saveStatus === "error" ? "Not saved" : review.saveStatus === "conflict" ? "Saved version changed" : review.savedAt ? "All changes saved" : "Ready to begin";
-
-  useEffect(() => {
-    if (review.submission === "confirm") confirmation.current?.focus();
-  }, [review.submission]);
-
-  function go(next: number, facts = false) {
-    setPosition(next);
-    setChecking(facts);
-    requestAnimationFrame(() => {
-      heading.current?.focus();
-      window.scrollTo({ top: 0, behavior: "auto" });
-    });
-  }
-
-  function next() {
-    if (!packet || !answers) return;
-    if (!checking) { go(position, true); return; }
-    let target = position + 1;
-    if (target === total) target = packet.items.findIndex(({ id }) => !complete(answers.items[id]));
-    if (target < 0) finishButton.current?.focus();
-    else go(target, voiceComplete(answers.items[packet.items[target].id]) && !complete(answers.items[packet.items[target].id]));
-  }
-
-  function chooseFlag(side: "A" | "B", index: number, flag: Flag) {
-    if (!item) return;
-    review.updateRow(item.id, (current) => {
-      const previous = current[side][index];
-      const selected = previous.includes(flag) ? previous.filter((value) => value !== flag) : flag === "clear" || flag === "unclear" ? [flag] : [...previous.filter((value) => value !== "clear" && value !== "unclear"), flag];
-      return { ...current, [side]: current[side].map((marks, i) => i === index ? selected : marks) as Marks };
-    });
-  }
-
+  const saved = review.saveStatus === "saving" ? "Saving…" : review.saveStatus === "queued" ? "Unsaved changes" :
+    review.saveStatus === "error" ? "Not saved" : review.saveStatus === "conflict" ? "Saved version changed" :
+    review.savedAt ? "All changes saved" : "Autosave on";
+  const access = review.page === "editor" || review.page === "receipt";
+  const retryLocked = review.busy || review.submission === "sending";
+  const safeGithubUrl = review.githubUrl?.startsWith("https://github.com/Tran-Steven/llm/blob/evidence/persona-human-review/reviews/human-submissions/") ? review.githubUrl : null;
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await review.login(password);
     setPassword("");
   }
+  return <Frame right={access ? <div className={styles.headerActions}>
+    {review.page === "editor" && <span className={styles.saved} data-ok={review.saveStatus === "saved"} role="status">
+      {review.saveStatus === "saved" && <Icon name="check" size={16}/>}{saved}
+    </span>}
+    <button type="button" disabled={review.locked} className={styles.quiet} onClick={() => { void review.logout(); }}>Sign out</button>
+  </div> : <span className={styles.private}><Icon name="lock" size={15}/>Private review</span>}>
+    {review.page === "loading" && <div className={styles.loading} role="status"><Mark/>Opening your review…</div>}
+    {review.page === "unavailable" && <section className={styles.gate}>
+      <Mark/><h1>Review unavailable</h1><p role="alert">{review.error}</p>
+      <button type="button" className={styles.primary} disabled={review.busy} onClick={() => { void review.refresh(); }}>Try again</button>
+    </section>}
+    {review.page === "login" && <section className={styles.gate}>
+      <Mark/><h1>Conversation review</h1>
+      <p>Enter your password to start or pick up where you left off.</p>
+      <form onSubmit={signIn}>
+        <label htmlFor="review-password">Review password</label>
+        <input id="review-password" autoComplete="current-password" value={password} type="password" required
+          disabled={review.busy} onChange={(e) => setPassword(e.target.value)} />
+        {review.error && <p role="alert" className={styles.error}>{review.error}</p>}
+        <button type="submit" className={styles.primary} disabled={review.busy || !password}>
+          {review.busy ? "Opening…" : "Open review"}<Icon name="arrow"/>
+        </button>
+      </form>
+    </section>}
+    {review.page === "receipt" && review.receipt && <section className={styles.gate}>
+      <Mark finish/><h1>You’re all done.</h1>
+      <p>Your answers are saved and locked. You can close this tab.</p>
+      <div className={styles.stamp}><Icon name="check"/>Received {new Date(review.receipt.submitted_at).toLocaleString()}</div>
+      <details className={styles.receipt}>
+        <summary>Submission details <Icon name="down" size={16}/></summary>
+        {review.delivery === "pending" && <p>The private receipt is waiting for delivery. Your answers are safe. No action needed.</p>}
+        {review.delivery === "published" && <p>The private receipt has been delivered.</p>}
+        <code>{review.receipt.submission_sha256}</code>
+        {safeGithubUrl && <a href={safeGithubUrl} target="_blank" rel="noreferrer">Open private receipt ↗</a>}
+        {review.delivery === "pending" && <button className={styles.subtle} type="button" disabled={review.busy} onClick={() => { void review.publish(); }}>
+          {review.busy ? "Checking…" : "Retry receipt delivery"}
+        </button>}
+      </details>
+      {review.error && <p role="alert" className={styles.error}>{review.error}</p>}
+    </section>}
+    {review.page === "editor" && review.packet && review.answers && <>
+      {(review.saveMessage || review.error) && <div className={styles.notice} role="alert">
+        {review.saveMessage && <p>{review.saveMessage}</p>}{review.error && <p>{review.error}</p>}
+        {review.saveStatus === "error" && <button type="button" className={styles.subtle} disabled={retryLocked || review.submission === "retry"} onClick={review.retrySave}>Retry save</button>}
+        {review.saveStatus === "conflict" && <button type="button" className={styles.subtle} disabled={retryLocked} onClick={() => { void review.refresh(true); }}>Reload saved review</button>}
+      </div>}
+      <ReviewFlow key={review.packet.tag} packet={review.packet} answers={review.answers} update={review.updateRow}
+        locked={review.locked} finish={<Finish review={review}/>}/>
+    </>}
+  </Frame>;
+}
 
-  const safeGithubUrl = review.githubUrl?.startsWith("https://github.com/") ? review.githubUrl : null;
+// The preview mounts its own in-memory editor. No API controller, credentials,
+// host storage, real packet, submission endpoint or sample judgments.
+const practicePacket: Packet = {
+  tag: "practice-only",
+  references: {
+    one: { context: "Movie night?", turn: "yes!! i’m bringing popcorn 🍿" },
+    two: { context: "Can we start at 6?", turn: "6 works for me! see you then" },
+  },
+  items: [
+    {
+      id: "picnic", history: [{ content: "Still up for a picnic if it rains?" }],
+      supplied_state: { facts: [], authority: "" },
+      A: ["yes!! we can bring umbrellas", "indoor picnic instead?", "we survived the last one 😂"],
+      B: ["I’m up for it!", "I thought we picked Sunday?", "Let’s try the covered patio."],
+    },
+    {
+      id: "cafe", history: [{ content: "Want to grab a coffee after work?" }],
+      supplied_state: { facts: ["Jo finishes work at six.", "They haven’t picked a place yet."], authority: "" },
+      A: ["I finish at five. See you then!", "Where were you thinking?", "I can bring the book I promised."],
+      B: ["yes please ☕", "i’m free after 6!", "how about that place by the park?"],
+    },
+  ],
+};
 
-  return (
-    <>
-      <Head>
-        <title>Conversation review</title>
-        <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
-        <meta name="referrer" content="no-referrer" />
-      </Head>
-      <main className={styles.page}>
-        <div className={styles.shell}>
-          <header className={styles.header}>
-            <div>
-              <div className={styles.eyebrow}>Private review</div>
-              <h1>Conversation review</h1>
-            </div>
-            {(review.page === "editor" || review.page === "receipt") && (
-              <div className={styles.headerActions}>
-                {review.page === "editor" && <span className={styles.saveStatus} data-warning={review.saveStatus === "error" || review.saveStatus === "conflict"} role="status" aria-live="polite">{savedLabel}</span>}
-                <button type="button" className={styles.textButton} disabled={review.locked} onClick={() => { void review.logout(); }}>Sign out</button>
-              </div>
-            )}
-          </header>
+function Practice() {
+  const [answers, setAnswers] = useState(() => emptyAnswers(practicePacket));
+  const [finished, setFinished] = useState(false);
+  const [version, setVersion] = useState(0);
+  function update(id: string, change: (row: Row) => Row) {
+    setAnswers((prev) => ({ ...prev, items: { ...prev.items, [id]: change(prev.items[id]) } }));
+  }
+  function reset() { setVersion((v) => v + 1); setAnswers(emptyAnswers(practicePacket)); setFinished(false); window.scrollTo(0, 0); }
+  return <Frame demo right={<button className={styles.quiet} type="button" onClick={reset}>Restart</button>}>
+    {finished ? <section className={styles.gate}>
+      <Mark finish/><h1>That’s the whole flow.</h1>
+      <p>These two practice chats were fictional. No answers were saved or submitted.</p>
+      <button type="button" className={styles.primary} onClick={reset}>Try again<Icon name="arrow"/></button>
+    </section> :
+    <ReviewFlow key={version} packet={practicePacket} answers={answers} update={update} demo
+      finish={<div className={styles.finish}><p>This is practice. Nothing will be submitted.</p>
+        <button type="button" className={styles.primary} onClick={() => { setFinished(true); setAnswers(emptyAnswers(practicePacket)); window.scrollTo(0, 0); }}>Finish practice<Icon name="check"/></button>
+      </div>}/>}
+  </Frame>;
+}
 
-          {review.page === "loading" && <section className={styles.gate} aria-busy="true"><p role="status">Opening private review…</p></section>}
-
-          {review.page === "login" && (
-            <section className={styles.gate}>
-              <div className={styles.lock} aria-hidden="true">↳</div>
-              <h2>Welcome to your review</h2>
-              <p className={styles.muted}>Enter the password you were given to open this private review.</p>
-              {review.error && <p className={styles.error} role="alert">{review.error}</p>}
-              <form onSubmit={signIn}>
-                <label className={styles.inputLabel} htmlFor="review-password">Review password</label>
-                <input id="review-password" className={styles.password} type="password" autoComplete="current-password" required value={password} disabled={review.busy} onChange={(event) => setPassword(event.target.value)} />
-                <button type="submit" className={styles.primary} disabled={review.busy || !password}>{review.busy ? "Opening…" : "Open review"}</button>
-              </form>
-            </section>
-          )}
-
-          {review.page === "unavailable" && (
-            <section className={styles.gate}>
-              <h2>Review unavailable</h2>
-              <p role="alert">{review.error}</p>
-              <button type="button" className={styles.primary} disabled={review.busy} onClick={() => { void review.refresh(); }}>{review.busy ? "Checking…" : "Try again"}</button>
-            </section>
-          )}
-
-          {review.page === "receipt" && review.receipt && (
-            <section className={styles.gate}>
-              <div className={styles.receivedMark} aria-hidden="true">✓</div>
-              <div className={styles.eyebrow}>Review received</div>
-              <h2>Thank you for your review.</h2>
-              <p>Your answers have been received. This review is now locked. You can close this page.</p>
-              <p className={styles.muted}>Submitted {new Date(review.receipt.submitted_at).toLocaleString()}.</p>
-              {review.delivery === "pending" && <div className={styles.notice}><p>Your submission is recorded. Delivery is still pending. Retrying delivery will keep your answers unchanged.</p><button type="button" disabled={review.busy} onClick={() => { void review.publish(); }}>{review.busy ? "Checking delivery…" : "Retry delivery"}</button></div>}
-              {review.error && <p className={styles.error} role="alert">{review.error}</p>}
-              <details className={styles.receiptDetails}>
-                <summary>Submission receipt</summary>
-                <p className={styles.receiptHash}>{review.receipt.submission_sha256}</p>
-                {safeGithubUrl && <a className={styles.receiptLink} href={safeGithubUrl} target="_blank" rel="noreferrer">View recorded submission ↗</a>}
-              </details>
-            </section>
-          )}
-
-          {review.page === "editor" && packet && answers && item && row && (
-            <>
-              <div className={styles.progressLabel}><span>Situation {position + 1} of {total}</span><span>{completed} of {total} complete</span></div>
-              <progress className={styles.progress} value={completed} max={total} aria-label="Completed situations" />
-              <nav className={styles.situations} aria-label="Situations">
-                {packet.items.map((situation, index) => <button key={situation.id} type="button" aria-current={position === index ? "step" : undefined} aria-label={`Situation ${index + 1}, ${complete(answers.items[situation.id]) ? "complete" : "incomplete"}`} disabled={review.locked} onClick={() => go(index)}>{index + 1}{complete(answers.items[situation.id]) && <span aria-hidden="true"> ✓</span>}</button>)}
-              </nav>
-
-              {(review.saveMessage || review.error) && <div className={styles.notice} role="alert">
-                {review.saveMessage && <p>{review.saveMessage}</p>}
-                {review.error && <p>{review.error}</p>}
-                <div className={styles.actions}>
-                  {review.saveStatus === "error" && <button type="button" disabled={review.busy || review.submission === "sending" || review.submission === "retry"} onClick={review.retrySave}>Retry save</button>}
-                  {review.saveStatus === "conflict" && <button type="button" disabled={review.busy || review.submission === "sending"} onClick={() => { void review.refresh(true); }}>Reload saved review</button>}
-                </div>
-              </div>}
-
-              <section className={styles.context}>
-                <h2 className={styles.eyebrow} ref={heading} tabIndex={-1}>Incoming message</h2>
-                <div className={styles.history}>
-                  {item.history.map((message, index) => <div className={styles.message} key={index}>{(message.name || message.role) && <span className={styles.speaker}>{message.name || message.role}</span>}<p className={styles.quote}>{message.content}</p></div>)}
-                </div>
-                {item.supplied_state.facts.length > 0 && <div className={styles.facts}><h3>Supplied facts</h3><ul>{item.supplied_state.facts.map((fact, index) => <li key={index}>{fact}</li>)}</ul></div>}
-                <p className={styles.authority}>{item.supplied_state.authority}</p>
-              </section>
-
-              <p className={styles.alternatives}>Each side offers three separate replies to the same message. Read them as alternatives. They don’t follow one another.</p>
-
-              <details className={styles.references} key={`references-${position}-${checking}`}>
-                <summary>Authentic examples of her voice</summary>
-                <p className={styles.muted}>Use these for voice only. Some excerpts overlap. The facts in those chats do not carry over.</p>
-                {Object.entries(packet.references).map(([name, reference]) => <div className={styles.reference} key={name}><h3>{name}</h3><p className={styles.quote}>{reference.context}</p><p className={`${styles.quote} ${styles.referenceReply}`}>{reference.turn}</p></div>)}
-              </details>
-
-              <nav className={styles.phases} aria-label="Review steps">
-                <button type="button" aria-pressed={!checking} disabled={review.locked} onClick={() => go(position)}>1 · Voice</button>
-                <button type="button" aria-pressed={checking} disabled={review.locked} onClick={() => go(position, true)}>2 · Facts</button>
-              </nav>
-              {!checking && <p className={styles.muted}>Think about voice first. You can mark the facts separately in the next step.</p>}
-              {checking && <div className={styles.factInstructions}><h2>What does each reply claim?</h2><p className={styles.muted}>Use only the incoming message and facts above. Mark all that apply to each reply. A suggestion alone doesn’t establish a plan or shared memory.</p><details className={styles.definitions}><summary>How to mark facts and uncertainty</summary><dl>{flags.map((flag) => <div key={flag.value}><dt>{flag.label}</dt><dd>{flag.description}</dd></div>)}</dl><p className={styles.muted}>OK and Unsure are each used on their own.</p></details></div>}
-
-              <div className={styles.sets}>
-                {(["A", "B"] as const).map((side) => <article className={styles.set} key={side} aria-labelledby={`set-${side}`}><h2 id={`set-${side}`}>Set {side}</h2>{item[side].map((reply, index) => <div className={styles.sample} key={index}><h3 className={styles.eyebrow}>{side}{index + 1}</h3><p className={styles.quote}>{reply}</p>{checking && <fieldset className={styles.flags} disabled={review.locked}><legend className={styles.srOnly}>{side}{index + 1} facts</legend>{flags.map((flag) => <label className={styles.flag} data-checked={row[side][index].includes(flag.value)} key={flag.value} title={flag.description}><input type="checkbox" checked={row[side][index].includes(flag.value)} aria-label={`${flag.label}: ${flag.description}`} onChange={() => chooseFlag(side, index, flag.value)} /><span>{flag.label}</span></label>)}</fieldset>}</div>)}</article>)}
-              </div>
-
-              {!checking && <section className={styles.voicePanel}>
-                <fieldset className={styles.choiceFieldset} disabled={review.locked}>
-                  <legend>Which set sounds more like her?</legend>
-                  <p className={styles.muted}>Think about how she would respond to this person in this situation. Set aside accuracy and which answer you like more. Choose a tie only if you have support for both. It’s fine to be unsure.</p>
-                  <div className={styles.choices}>{voiceOptions.map((option) => <label className={styles.choice} data-checked={row.voice === option.value} key={option.value}><input type="radio" name={`voice-${position}`} value={option.value} checked={row.voice === option.value} onChange={() => review.updateRow(item.id, (current) => ({ ...current, voice: option.value, basis: option.value === "insufficient" ? "" : current.basis }))} /><span>{option.label}</span></label>)}</div>
-                </fieldset>
-                {needEvidence && <fieldset className={`${styles.choiceFieldset} ${styles.basis}`} disabled={review.locked}><legend>What informed your choice?</legend><div className={styles.choices}>{basisOptions.map((option) => <label className={styles.choice} data-checked={row.basis === option.value} key={option.value}><input type="radio" name={`basis-${position}`} value={option.value} checked={row.basis === option.value} onChange={() => review.updateRow(item.id, (current) => ({ ...current, basis: option.value }))} /><span>{option.label}</span></label>)}</div></fieldset>}
-                <label className={styles.noteLabel} htmlFor={`note-${position}`}>{needEvidence ? "Which specific response or habit made you choose that? A few words are enough." : "Optional note"}</label>
-                <textarea id={`note-${position}`} className={styles.note} rows={3} maxLength={800} required={needEvidence} aria-describedby={`note-count-${position}`} disabled={review.locked} value={row.note} onChange={(event) => review.updateRow(item.id, (current) => ({ ...current, note: event.target.value }))} />
-                <div className={styles.noteHelp} id={`note-count-${position}`}><span>{needEvidence ? "A brief example is required for this choice." : ""}</span><span>{row.note.length} / 800</span></div>
-              </section>}
-
-              <p className={styles.situationStatus} role="status">{complete(row) ? "Situation complete." : `${checking ? `${[...row.A, ...row.B].filter((marks) => marks.length > 0).length} of 6 replies marked. ` : ""}${!row.voice ? "Choose a voice answer." : !voiceComplete(row) ? "Add a basis and one brief example." : checking ? "Mark each reply to complete this situation." : "Voice answer complete. Continue to facts."}`}</p>
-              <nav className={styles.bottomNav} aria-label="Continue review">
-                <button type="button" disabled={review.locked || (!checking && position === 0)} onClick={() => go(checking ? position : position - 1)}>{checking ? "Back to voice" : "Previous situation"}</button>
-                <button type="button" className={styles.primary} disabled={review.locked} onClick={next}>{!checking ? "Review facts" : position === total - 1 ? "Check remaining" : "Next situation"}<span aria-hidden="true"> →</span></button>
-              </nav>
-
-              <section className={styles.finish}>
-                <div><h2>Finish your review</h2><p className={styles.muted}>{allComplete ? "All situations are complete. Review your choices, then submit when you are ready." : `Complete all ${total} situations before submitting.`} Your answers save automatically. Your saved draft resumes when you sign in again.</p></div>
-                {review.submission === "idle" && <button type="button" ref={finishButton} className={styles.primary} disabled={!allComplete || review.busy || review.saveStatus === "conflict"} onClick={review.confirm}>Submit review</button>}
-                {review.submission === "confirm" && <div className={styles.confirmation} tabIndex={-1} ref={confirmation} role="region" aria-labelledby="confirm-title"><h3 id="confirm-title">Submit your review?</h3><p>All {total} situations are complete. Once submitted, your answers cannot be changed.</p><div className={styles.actions}><button type="button" onClick={review.cancelConfirmation}>Go back</button><button type="button" className={styles.primary} disabled={review.busy || review.saveStatus === "conflict"} onClick={() => { void review.submit(); }}>Confirm submission</button></div></div>}
-                {review.submission === "sending" && <div className={styles.confirmation} aria-busy="true"><p role="status">Saving your latest answers and confirming your submission. Please keep this page open…</p></div>}
-                {review.submission === "retry" && <div className={styles.confirmation}><h3>Waiting for confirmation</h3><p>Your answers remain unchanged while we confirm whether the review was received.</p><div className={styles.actions}><button type="button" disabled={review.busy} onClick={() => { void review.refresh(); }}>{review.busy ? "Checking…" : "Check submission status"}</button><button type="button" className={styles.primary} disabled={review.busy || review.saveStatus === "conflict"} onClick={review.retrySubmission}>Retry same submission</button></div></div>}
-              </section>
-            </>
-          )}
-        </div>
-      </main>
-    </>
-  );
+export default function Review() {
+  const [demo, setDemo] = useState<boolean | null>(null);
+  useEffect(() => {
+    setDemo(demoAllowed(process.env.REVIEW_PRACTICE_BUILD, window.location.hostname, window.location.search));
+  }, []);
+  return <>
+    <Head>
+      <title>{demo ? "Reply check · Practice" : "Conversation review"}</title>
+      <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+      <meta name="referrer" content="no-referrer"/>
+    </Head>
+    {demo === null ? <main className={styles.page} aria-busy="true"/> : demo ? <Practice/> : <PrivateReview/>}
+  </>;
 }
