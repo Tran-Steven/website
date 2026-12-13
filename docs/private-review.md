@@ -56,7 +56,14 @@ Configure these values in the existing Netlify site's production runtime environ
 | `REVIEW_TRANSFER_TOKEN` | Separate generated 64-character hex credential for the private importer |
 | `REVIEW_STORE_NAME` | `persona-human-review-v1` |
 | `REVIEW_GITHUB_BRANCH` | Only permitted branch, `evidence/persona-human-review` |
-| `REVIEW_GITHUB_TOKEN` | Server-only fine-grained token scoped to the private Persona repository with Contents read/write |
+| `REVIEW_RECEIPT_MODE` | Defaults to `github`. An explicit production value of `hold` queues private publication while the credential is unavailable. |
+| `REVIEW_GITHUB_TOKEN` | Server-side fine-grained token restricted to the private Persona repository with Contents read/write. Required in `github` mode. Omit entirely during a hold. |
+
+### Holding receipt delivery
+
+Use a hold only when the operator cannot verify a repository-limited token. Set the exact branch and store explicitly. Keep the normal origin, authentication, session, encryption, transfer and deployment checks in force. The site saves an immutable encrypted final response and marks delivery pending. Retries make no GitHub requests while the credential is absent. The reviewer can close the page after acceptance. No second submission is needed.
+
+To release pending receipts, verify the dedicated credential's repository and grants, set it as a production secret and switch the mode to `github` in the same deployment. Keep the existing store, packet and keys. The scheduled publisher or a manual delivery retry can then reconcile the original receipt. Verify the private evidence file and import separately. A missing credential without an explicit hold, or a credential supplied alongside a hold, leaves the gate closed.
 
 The GitHub destination repository is fixed in server code to `Tran-Steven/llm`. The application verifies that it is private before publication and accepts only the exact branch above. Key syntax checks cannot verify the actual repository grant. The dedicated `evidence/persona-human-review` branch was prepared through the authorized GitHub connection on December 12, 2026; verify its existence before enabling delivery; the server never creates branches or writes main. Do not grant additional repository or workflow permissions for this feature.
 
