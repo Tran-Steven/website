@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   type Claim, type Group, type Reading, type Reply,
-  blank, claims, compare, comparisons, confidence, coverage, examples, grade,
+  blank, claims, compare, comparisons, confidence, coverage, examples, gaps, grade,
   hasObservation, hasWork, lines, moves, order, scenes, selectClaim, sense, toggle, voice,
 } from "@lib/review/study";
 import s from "@styles/Study.module.css";
@@ -21,7 +21,6 @@ const glyphs = {
   plus: "M5 12h14M12 5v14",
   info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5M12 7.5v.2",
   flag: "M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0",
-  speech: "M3 6q0-3 3-3h12q3 0 3 3v8q0 3-3 3h-8l-6 4v-5q-1 0-1-2zM8 8h8M8 12h5",
 };
 function Icon({ name, size = 17 }: { name: keyof typeof glyphs; size?: number }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" width={size} height={size} fill="none"
@@ -50,10 +49,10 @@ function Options<T extends string>({ values, active, select, label, compact }: C
   </div>;
 }
 
-function Certainty({ current, update }: { current: Reading["confidence"]; update: (value: Reading["confidence"]) => void }) {
+function Certainty({ current, update, overall = false }: { overall?: boolean; current: Reading["confidence"]; update: (value: Reading["confidence"]) => void }) {
   return <div className={s.certainty}>
-    <span>How sure are you?</span>
-    <Options values={confidence} active={current} label="Confidence in this voice judgment" compact
+    <span>{overall ? "How sure about the comparison?" : "How sure about the voice?"}</span>
+    <Options values={confidence} active={current} label={overall ? "Confidence in the comparison" : "Confidence in this voice judgment"} compact
       select={(value) => update(value === current ? null : value)}/>
   </div>;
 }
@@ -132,6 +131,7 @@ function SummaryRow({ text, detail, open }: { text: string; detail: Reply; open:
       <span>Fit <b>{detail.sense || "Unrated"}</b></span>
       <span>Facts <b>{detail.claims.join(", ") || "Unchecked"}</b></span>
     </span>
+    {detail.gaps.length > 0 && <span>Uncertain · {detail.gaps.join(" · ")}</span>}
     {detail.moves.length > 0 && <span>{detail.moves.join(" · ")}</span>}
     {detail.examples.length > 0 && <span>Linked examples · {detail.examples.map(n => n + 1).join(", ")}</span>}
     {detail.note.trim() && <span className={s.annotation}>{detail.note}</span>}
@@ -211,7 +211,7 @@ export default function Study() {
       <div className={s.topInner}>
         <Brand/>
         <div className={s.actions}>
-          <span className={s.private}>Practice · Nothing saved</span>
+          <span className={s.private}>Practice <span>· </span>Nothing saved</span>
           {!done && <button type="button" onClick={() => setPanel("guide")} className={s.help} aria-label="Review guide">
             <Icon name="info"/><span>Guide</span>
           </button>}
@@ -250,7 +250,7 @@ export default function Study() {
         </button>
         <section className={s.examples} data-show={showExamples} id="examples">
           <h2><Icon name="book" size={17}/>Earlier texts from Jo</h2>
-          <p className={s.explain}>Use these for voice only. They’re from separate conversations.</p>
+          <p className={s.explain}>Use these separate examples for tone and wording only.</p>
           {examples.map((pair, i) => <div key={i} className={s.example}>
             <div className={s.exampleBar}>
               <span>Example {i + 1}</span>
@@ -286,13 +286,19 @@ export default function Study() {
                 </div>
               </div>
               <h1 tabIndex={-1} ref={heading}>{options[index]}</h1>
-              <p>Each reply is a separate answer to the same message.</p>
+              <p>Each option answers the original message on its own.</p>
             </section>
             <section className={s.question}>
               <h2>How much does this sound like Jo?</h2>
               <Options label="Voice fit" values={voice} active={row.voice} select={v => edit(grade(row, v))}/>
               {row.voice && row.voice !== "Can’t tell" && <Certainty current={row.confidence} update={value => edit({ confidence: value })}/>}
-              {row.voice === "Can’t tell" && <p className={s.helper}>This stays uncertain. You can still judge how the reply fits the message.</p>}
+              {row.voice === "Can’t tell" && <div className={s.uncertainty}>
+                <p>What makes it hard to tell? <small>Optional</small></p>
+                <div role="group" aria-label="Reasons for uncertainty" className={s.compact}>
+                  {gaps.map(gap => <button key={gap} type="button" aria-pressed={row.gaps.includes(gap)}
+                    onClick={() => edit({ gaps: toggle(row.gaps, gap) })}>{gap}</button>)}
+                </div>
+              </div>}
             </section>
             <section className={s.question}>
               <h2>Does it fit the conversation?</h2>
@@ -304,7 +310,7 @@ export default function Study() {
             <section className={s.headline}>
               <div className={s.eyebrow}>Optional comparison</div>
               <h1 tabIndex={-1} ref={heading}>Which set sounds more like Jo?</h1>
-              <p>These are the same six alternatives, now grouped. A set can have both strong and weak replies.</p>
+              <p>These are the same six replies, now grouped. Use “Lean” for a close call or “Mixed” if neither set is consistently better.</p>
             </section>
             <div className={s.pair}>
               {(["A", "B"] as Group[]).map(group => <section key={group}>
@@ -321,7 +327,7 @@ export default function Study() {
             <div className={s.compareGrid} role="group" aria-label="Relative voice fit">
               {comparisons.map(v => <button type="button" key={v} aria-pressed={reading.choice === v} onClick={() => change(compare(reading, v))}>{v}</button>)}
             </div>
-            {reading.choice && reading.choice !== "Can’t tell" && <Certainty current={reading.confidence} update={value => change({ confidence: value })}/>}
+            {reading.choice && reading.choice !== "Can’t tell" && <Certainty overall current={reading.confidence} update={value => change({ confidence: value })}/>}
             <Note value={reading.note} update={v => change({ note: v })} overall/>
           </> : <>
             <section className={s.headline}>
@@ -347,7 +353,7 @@ export default function Study() {
 
         <div className={s.foot}>
           {orig ? <span className={s.footHint}>Edits stay on this page</span> : first
-            ? <span className={s.footHint}>Leave any question open</span>
+            ? <span className={s.footHint}>Skip any question</span>
             : <button type="button" className={s.back} onClick={back}><Icon name="prev" size={16}/>Back</button>}
 
           <button type="button" className={s.primary} onClick={next}>{nextText}<Icon name="next" size={17}/></button>
@@ -370,6 +376,7 @@ export default function Study() {
         <p>The replies are alternatives. They don’t follow one another. Judge as many as you want, in any order.</p>
         <h3>Separate voice from meaning</h3>
         <p>A reply can sound exactly like Jo and still miss the point. Rate those things separately. Cite an earlier text if it helps explain your judgment.</p>
+        <p>“Plausible” means it could be Jo. If the reply could come from anyone and there’s too little to judge, choose “Can’t tell”. You can say what’s missing.</p>
         <h3>Check facts only when useful</h3>
         <p>“Let’s meet at noon” proposes a time. “We agreed on noon” assumes an agreement. When evidence is missing, leave it open or choose “Can’t tell”.</p>
         <h3>Close calls count</h3>

@@ -36,6 +36,7 @@ export const scenes: Scene[] = [
 
 export const voice = ["Spot on", "Plausible", "A bit off", "Unlike Jo", "Can’t tell"] as const;
 export const sense = ["Works well", "Okay", "Awkward", "Doesn’t follow", "Can’t tell"] as const;
+export const gaps = ["Could be anyone", "Need similar texts", "Missing context"] as const;
 export const confidence = ["Tentative", "Fairly sure", "Very sure"] as const;
 export const claims = [
   "No factual claim", "Supported", "Not given", "Assumes a shared past", "Contradicted", "Can’t tell",
@@ -50,6 +51,7 @@ export type Claim = typeof claims[number];
 export type Reply = {
   voice: typeof voice[number] | null;
   sense: typeof sense[number] | null;
+  gaps: typeof gaps[number][];
   confidence: typeof confidence[number] | null;
   claims: Claim[];
   moves: typeof moves[number][];
@@ -73,7 +75,7 @@ export function lines(scene: Scene) {
 export function blank(): Reading[] {
   return scenes.map(() => ({
     replies: order.map(() => ({
-      voice: null, sense: null, confidence: null, note: "", examples: [], claims: [], moves: [],
+      voice: null, sense: null, confidence: null, note: "", examples: [], gaps: [], claims: [], moves: [],
     })),
     choice: null, confidence: null, note: "",
   }));
@@ -92,7 +94,7 @@ export function selectClaim(values: Claim[], value: Claim): Claim[] {
 // A note is evidence of an observation, never an inferred grade. Confidence
 // refers only to the voice judgment and must not survive a change of choice.
 export function grade(row: Reply, value: Reply["voice"]): Reply {
-  return { ...row, voice: row.voice === value ? null : value, confidence: null };
+  return { ...row, voice: row.voice === value ? null : value, confidence: null, gaps: [] };
 }
 export function compare(reading: Reading, value: Reading["choice"]): Reading {
   return { ...reading, choice: reading.choice === value ? null : value, confidence: null };

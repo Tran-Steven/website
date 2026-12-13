@@ -78,6 +78,15 @@ test("notes, uncertain judgments, omissions and disagreement remain distinct", (
   }
 });
 
+test("reasons for abstaining do not transfer to a later rating", () => {
+  const row = review.grade(review.blank()[0].replies[0], "Can’t tell");
+  row.gaps = review.toggle(row.gaps, "Could be anyone");
+  row.gaps = review.toggle(row.gaps, "Missing context");
+  assert.equal(row.gaps.length, 2);
+  assert.equal(review.grade(row, "Plausible").gaps.length, 0);
+  assert.equal(review.grade(row, "Can’t tell").gaps.length, 0);
+});
+
 test("a proposal and a question need not be factual errors", () => {
   const r = review.blank()[0].replies[0];
   r.moves = review.toggle(r.moves, "Suggests a plan");

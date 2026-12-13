@@ -45,7 +45,7 @@
 .examples h2, .note label, .certainty, .foot, .dialogHead, .confirm, .audit, .mainText, .resultLine { display: flex; align-items: center; }
 .topInner, .sceneNav, .navLine, .counter, .exampleBar, .dialogHead, .mainText { justify-content: space-between; gap: 14px; }
 .topInner { min-height: 70px; }
-.brand { gap: 10px; font: 600 25px/1 var(--serif); letter-spacing: -.055em; }
+.brand { flex: none; white-space: nowrap; gap: 10px; font: 600 25px/1 var(--serif); letter-spacing: -.055em; }
 .brand svg { color: var(--green); }
 .brand > span {
   font: 500 14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
@@ -80,7 +80,7 @@
 .examples { border-top: 1px solid var(--edge); padding-top: 24px; }
 .examples h2 { font-size: 16px; font-weight: 620; gap: 9px; letter-spacing: -.022em; }
 .examples h2 svg { color: var(--green); }
-.study .explain, .helper { font-size: 14px; line-height: 1.5; color: var(--muted); margin-top: 6px; text-wrap: pretty; }
+.study .explain { font-size: 14px; line-height: 1.5; color: var(--muted); margin-top: 6px; text-wrap: pretty; }
 .example { margin-top: 19px; }
 .exampleBar { font-size: 12px; color: var(--muted); font-weight: 630; margin-bottom: 7px; min-height: 31px; }
 .exampleBar button { min-height: 31px; font-size: 13px; font-weight: 570; color: var(--green); padding: 3px 9px; gap: 4px; }
@@ -127,7 +127,7 @@
 .scale { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 7px; margin-top: 10px; }
 .scale button, .compact button, .compareGrid button, .moves button {
   color: #344846; font-size: 14px; padding: 10px 7px; border: 1px solid #ccd6d3;
-  background: #fff; min-height: 46px; font-weight: 520;
+  background: #fff; min-height: 46px; font-weight: 480;
 }
 .study :is(.scale, .compact, .moves, .compareGrid, .checks) button[aria-pressed="true"] {
   background: #e5f1ec; color: #064f43; border-color: #187266;
@@ -137,6 +137,9 @@
   background: var(--green); color: #fff; border-color: var(--green); box-shadow: none;
 }
 .certainty { margin-top: 10px; gap: 16px; color: var(--muted); font-size: 14px; animation: surface .16s ease-out; }
+.uncertainty { color: var(--muted); font-size: 14px; margin-top: 11px; animation: surface .16s ease-out; }
+.uncertainty p { margin-bottom: 7px; }
+.uncertainty small { font-size: 12px; margin-left: 5px; }
 .compact, .moves { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .compact button { background: #f4f6f5; border-color: transparent; min-height: 34px; padding: 6px 12px; font-size: 13px; }
 .facts { margin-top: 12px; }
@@ -343,10 +346,16 @@
   .study { --pad: 12px; }
   .brand { font-size: 19px; gap: 6px; }
   .tabs { gap: 13px; }
-  .private { font-size: 11px; }
+  .private { font-size: 11px; line-height: 1.15; max-width: 84px; }
+  .private span { display: none; }
+  .actions { gap: 3px; }
+  .actions .icon, .study .help { width: 30px; }
+  .compact button { padding: 7px; font-size: 12px; }
   .scale { gap: 3px; }
   .scale button, .compareGrid button { font-size: 12px; padding: 6px 2px; }
   .scale button:nth-child(2) { letter-spacing: -.04em; }
+  .compareGrid button { font-size: 11.5px; letter-spacing: -.025em; }
+  .study .reveal { gap: 6px; }
   .counter > span { font-size: 10px; }
   .ticks i { width: 9px; }
   .footHint { max-width: 122px; }
