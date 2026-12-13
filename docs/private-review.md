@@ -26,7 +26,12 @@ The two groups present alternative answers to a single incoming message. Voice c
 
 Detail checks focus on one alternative at a time. The current message and any supplied facts stay nearby. Quick choices are exclusive and advance one reply. Multiple other observations may coexist. A reviewer can go back, skip a situation, reopen an unfinished step or check the overview before the separate final confirmation. The registered protocol, order, tag semantics, saving and submission locks are unchanged. Existing submissions never reopen.
 
-For a synthetic walkthrough, open `/review?practice=1` on the Netlify PR preview. Practice is guarded by the preview build context and a matched project preview host. It mounts only a fictional in-memory example. It never opens an authenticated controller or sends answers, and a reload starts over. The normal preview API stays closed. A production visit always uses the protected flow.
+Two synthetic walkthroughs are available on the Netlify PR preview.
+
+- `/review?practice=quick` tries a shorter future format. Each fictional text has two possible replies and a single optional follow-up about style. No one has to verify facts or explain a choice. A preference here says nothing about factual accuracy. Using this design to collect evidence would require its own registered task and scoring rules.
+- `/review?practice=1` exercises the complete voice and detail flow with fictional examples and the existing answer requirements.
+
+Both require the preview build context and a matching project preview host. Each mounts a separate in-memory example and never starts the authenticated controller or sends answers. Finish, restart or reload to discard practice selections. The preview API stays closed. A production visit always uses the protected flow.
 
 ## Storage and access
 

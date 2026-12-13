@@ -141,11 +141,11 @@ const context = vm.createContext({
 });
 const frontend = fs.readFileSync(path.join(__dirname, "../pages/review.tsx"), "utf8");
 const compiled = ts.transpileModule(frontend, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-vm.runInContext(compiled + "\nexports.testUseReview = useReview; exports.flow = { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers };", context);
+vm.runInContext(compiled + "\nexports.testUseReview = useReview; exports.flow = { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers, blankPractice };", context);
 hook = moduleObject.exports.testUseReview;
 
 function checkReviewFlow() {
-  const { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers } = moduleObject.exports.flow;
+  const { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers, blankPractice } = moduleObject.exports.flow;
   const original = emptyAnswers(syntheticPacket);
   assert.equal(firstOpen(syntheticPacket, original).stage, "voice");
   let a = withVoice(original.items["synthetic-0"], "A");
@@ -180,8 +180,16 @@ function checkReviewFlow() {
   done.items["synthetic-4"] = withFlag(a, 0, "assertion");
   assert.deepEqual(clone(firstOpen(syntheticPacket, done, 6)), { stage: "facts", position: 4, reply: 0 });
   const preview = "deploy-preview-11--cozy-licorice-364ca4.netlify.app";
+  const quick = blankPractice();
+  assert.equal(quick.length, 2);
+  assert.ok(quick.every((item) => !item.pick && !item.cue));
+  quick[0].pick = "B";
+  assert.equal(quick[1].pick, "");
+  assert.equal(blankPractice()[0].pick, "");
   assert.equal(demoAllowed("1", preview, "?practice=1"), true);
+  assert.equal(demoAllowed("1", preview, "?practice=quick&ntl-drawer-state=hidden"), true);
   for (const [build, host, query] of [
+    ["1", preview, "?practice=other"], ["0", preview, "?practice=quick"], ["1", "transteven.com", "?practice=quick"],
     ["0", preview, "?practice=1"], ["1", preview, ""], ["1", "transteven.com", "?practice=1"],
     ["1", "cozy-licorice-364ca4.netlify.app", "?practice=1"], ["1", preview + ".example", "?practice=1"]
   ]) assert.equal(demoAllowed(build, host, query), false);

@@ -539,8 +539,9 @@ function exampleSelected(note: string, reference: string): boolean {
 }
 
 function demoAllowed(build: string | undefined, host: string, query: string) {
+  const mode = new URLSearchParams(query).get("practice");
   return build === "1" && /^(?:deploy-preview-\d+|[a-f0-9]{24})--cozy-licorice-364ca4\.netlify\.app$/.test(host)
-    && new URLSearchParams(query).get("practice") === "1";
+    && (mode === "1" || mode === "quick");
 }
 
 type SymbolName = "arrow" | "back" | "check" | "lock" | "book" | "spark" | "list" | "dot" | "undo" | "help" | "close" | "down" | "pen";
@@ -633,7 +634,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [showNote, setShowNote] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
-  const lastClick = useRef(0);
+  const lastClick = useRef<{ mark: Flag; at: number } | null>(null);
   const { stage, position, reply } = cursor;
   const item = packet.items[position];
   const row = answers.items[item.id];
@@ -652,6 +653,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
     if (locked) return;
     setDetailsOpen(false);
     setShowNote(false);
+    if (destination.stage !== "summary") setReturnTo(null);
     setCursor(destination);
     requestAnimationFrame(() => {
       title.current?.focus({ preventScroll: true });
@@ -682,8 +684,9 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
 
   function quick(mark: "clear" | "unclear", doubleClick: boolean) {
     // A second tap belongs to the card that just left the screen.
-    if (locked || doubleClick || Date.now() - lastClick.current < 280) return;
-    lastClick.current = Date.now();
+    const last = lastClick.current;
+    if (locked || (last?.mark === mark && (doubleClick || Date.now() - last.at < 240))) return;
+    lastClick.current = { mark, at: Date.now() };
     const answer = withFlag(row, reply, mark);
     edit((previous) => withFlag(previous, reply, mark));
     forward(answer);
@@ -797,7 +800,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
             <p>{item[side][reply % 3]}</p>
           </div>
           <nav className={styles.tracker} aria-label="Go to a reply">
-            {sides.map((group, g) => <div key={group}><span>Set {group}</span>
+            {sides.map((group, g) => <div key={group}><span><span>Set </span>{group}</span>
               {row[group].map((answer, i) => <button key={i} type="button"
                 aria-label={"Set " + group + " reply " + (i + 1) + (answer.length ? ", answered" : ", unanswered")}
                 aria-current={reply === g * 3 + i ? "step" : undefined}
@@ -1030,17 +1033,124 @@ function Practice() {
   </Frame>;
 }
 
+// A concept for a shorter future exercise. It defines no export format and
+// never turns practice preferences into registered judgments.
+const quickChats = [
+  {
+    sample: "yes!! i’m bringing popcorn 🍿",
+    incoming: "Still up for a picnic if it rains?",
+    options: ["yes!! we can bring umbrellas", "Yes, we can take umbrellas."],
+  },
+  {
+    sample: "6 works for me! see you then",
+    incoming: "Want to grab a coffee after work?",
+    options: ["Sounds good. I’m free after six.", "i’m free after 6!"],
+  },
+] as const;
+const neutral = ["Both fit", "Neither", "I can’t tell"] as const;
+const cues = ["Wording", "Tone", "Length", "Punctuation"] as const;
+type QuickPick = Side | typeof neutral[number] | "";
+type QuickRow = { pick: QuickPick; cue: string };
+function blankPractice() { return quickChats.map((): QuickRow => ({ pick: "", cue: "" })); }
+
+function QuickPractice() {
+  const [round, setRound] = useState(0);
+  const [rows, setRows] = useState(blankPractice);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const total = quickChats.length;
+  const done = round === total;
+  const chat = quickChats[round];
+  const row = rows[round];
+
+  function move(to: number) {
+    if (to === total || (to === 0 && done)) setRows(blankPractice());
+    setRound(to);
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    });
+  }
+
+  function pick(value: QuickPick) {
+    setRows((before) => before.map((prev, i) =>
+      i === round && prev.pick !== value ? { pick: value, cue: "" } : prev));
+  }
+
+  return <Frame demo right={<button className={styles.quiet} type="button" aria-label="Restart practice" onClick={() => { setRows(blankPractice()); move(0); }}><Icon name="undo"/><span className={styles.resetText}>Restart</span></button>}>
+    {done ? <section className={styles.gate}>
+      <Mark finish/><h1 tabIndex={-1} ref={heading}>That’s it.</h1>
+      <p>That was a practice run with fictional texts. Nothing was saved or sent.</p>
+      <button type="button" className={styles.primary} onClick={() => move(0)}>Try again<Icon name="arrow"/></button>
+    </section> :
+    <div className={styles.shortRun}>
+      <div className={styles.shortRail}>
+        <span>Text {round + 1} of {total}</span>
+        <div className={styles.shortBar} aria-hidden="true">
+          {rows.map((r, i) => <i key={i} data-current={i === round} data-done={!!r.pick}/>)}
+        </div>
+        <span><Icon name="spark" size={15}/>Quick round</span>
+      </div>
+      <section className={styles.quickScene} key={round}>
+        <div className={styles.intro}>
+          <h1 tabIndex={-1} ref={heading}>Which reply sounds like Jo?</h1>
+          <p>Go with your first impression. It’s fine to be unsure.</p>
+        </div>
+
+        <div className={styles.chatExample}>
+          <span className={styles.avatar} aria-hidden="true">J</span>
+          <div><span>An earlier text from Jo</span><p>{chat.sample}</p></div>
+        </div>
+
+        <div className={styles.decision}>
+          <div className={styles.inbox}>
+            <div className={styles.contextHead}><span className={styles.pip}/>Incoming text</div>
+            <p>{chat.incoming}</p>
+          </div>
+          <fieldset>
+            <legend className={styles.srOnly}>Pick the closer reply, both, neither or can’t tell</legend>
+            <div className={styles.twoTexts}>
+              {sides.map((id, i) => <button key={id} type="button" aria-pressed={row.pick === id} onClick={() => pick(id)}>
+                <span className={styles.letter}>{id}</span>
+                <span>{chat.options[i]}</span>
+                <Icon name={row.pick === id ? "check" : "dot"} size={21}/>
+              </button>)}
+            </div>
+            <div className={styles.neutral}>
+              {neutral.map((label) => <button type="button" aria-pressed={row.pick === label} key={label} onClick={() => pick(label)}>{label}</button>)}
+            </div>
+          </fieldset>
+        </div>
+        {row.pick && row.pick !== "I can’t tell" && <fieldset className={styles.cueRow}>
+          <legend>What stood out? <span>Optional</span></legend>
+          <div>{cues.map((cue) => <button key={cue} type="button" aria-pressed={row.cue === cue}
+            onClick={() => setRows((before) => before.map((prev, i) =>
+              i === round ? { ...prev, cue: prev.cue === cue ? "" : cue } : prev))}>{cue}</button>)}</div>
+        </fieldset>}
+        <div className={styles.shortNav}>
+          {round > 0 && <button type="button" onClick={() => move(round - 1)} className={styles.quiet}><Icon name="back"/>Back</button>}
+          <button type="button" className={styles.primary} disabled={!row.pick} onClick={() => move(round + 1)}>
+            {round + 1 === total ? "Finish practice" : "Next text"}<Icon name="arrow"/>
+          </button>
+        </div>
+      </section>
+    </div>}
+  </Frame>;
+}
+
 export default function Review() {
-  const [demo, setDemo] = useState<boolean | null>(null);
+  const [demo, setDemo] = useState<"quick" | "full" | "private" | null>(null);
   useEffect(() => {
-    setDemo(demoAllowed(process.env.REVIEW_PRACTICE_BUILD, window.location.hostname, window.location.search));
+    const query = window.location.search;
+    const allowed = demoAllowed(process.env.REVIEW_PRACTICE_BUILD, window.location.hostname, query);
+    setDemo(!allowed ? "private" : new URLSearchParams(query).get("practice") === "quick" ? "quick" : "full");
   }, []);
   return <>
     <Head>
-      <title>{demo ? "Reply check · Practice" : "Conversation review"}</title>
+      <title>{demo === "full" || demo === "quick" ? "Reply check · Practice" : "Conversation review"}</title>
       <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
       <meta name="referrer" content="no-referrer"/>
     </Head>
-    {demo === null ? <main className={styles.page} aria-busy="true"/> : demo ? <Practice/> : <PrivateReview/>}
+    {demo === null ? <main className={styles.page} aria-busy="true"/>
+      : demo === "quick" ? <QuickPractice/> : demo === "full" ? <Practice/> : <PrivateReview/>}
   </>;
 }

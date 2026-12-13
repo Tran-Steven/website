@@ -246,7 +246,7 @@
 .page .reply p { font-size: 21px; font-weight: 620; margin-top: 7px; letter-spacing: -.025em; white-space: pre-wrap; }
 .tracker { justify-content: center; gap: 18px; }
 .tracker > div { gap: 4px; }
-.tracker span { font-size: 12px; color: var(--quiet); font-weight: 640; padding-right: 3px; }
+.tracker > div > span { font-size: 12px; color: var(--quiet); font-weight: 640; padding-right: 3px; }
 .tracker button {
   justify-content: center;
   background: #f5f4fa;
@@ -348,7 +348,7 @@
   .detailGrid { grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); gap: 14px; }
   .tracker, .tracker > div { gap: 3px; }
   .tracker { gap: 12px; }
-  .tracker span { display: none; }
+  .tracker span span { display: none; }
   .tracker button { width: 34px; min-height: 36px; }
   .board, .focus { padding: 17px; }
   .quick button { padding: 11px; }
@@ -373,7 +373,7 @@
   .focus .known { border: none; padding: 0; margin-top: 8px; font-size: 14px; }
   .reply { padding: 13px 17px; margin: 13px 0 10px 16px; }
   .page .reply p { font-size: 19px; margin-top: 3px; }
-  .tracker span { display: initial; }
+  .tracker span span { display: initial; }
   .tracker button { width: 38px; min-height: 38px; }
   .tally { margin-top: 7px; }
   .quick { margin-bottom: 17px; }
@@ -432,7 +432,7 @@
   .brand { font-size: 17px; letter-spacing: -.05em; gap: 5px; }
   .practice { font-size: 11px; padding: 5px 7px; white-space: nowrap; }
   .practice svg { display: none; }
-  .tracker span { display: none; }
+  .tracker span span { display: none; }
   .tracker button { width: 37px; }
   .tracker { gap: 16px; }
   .tracker > div { gap: 6px; }
@@ -448,9 +448,7 @@
   .quick button svg { display: none; }
   .page .overview, .phaseName { font-size: 12px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .page *, .page *::before, .page *::after { animation: none !important; transition: none !important; }
-}
+
 
 /* Keep the active reply in view and keep both sets comparable on narrow screens. */
 .page .header button { white-space: nowrap; flex-shrink: 0; }
@@ -471,6 +469,7 @@
   .mark { width: 39px; }
   .rail { min-height: 42px; }
   .intro { margin: 6px auto 15px; }
+  .workspace[data-stage="facts"] .intro { margin: 2px auto 9px; }
   .page .intro h1 { font-size: 33px; }
   .page .intro p { margin-top: 6px; font-size: 15px; }
   .anchor { padding: 9px 16px; }
@@ -494,7 +493,7 @@
   .detailList button small { margin-top: 0; }
   .board .hintButton { margin: 0 auto -7px; min-height: 37px; }
   .workspace[data-stage="facts"] .bottomNav, .workspace[data-stage="reason"] .bottomNav {
-    padding: 6px 8px; border-radius: 14px; background: #f8f8fcf7;
+    margin-top: 5px; padding: 0 8px; border-radius: 14px; background: #f8f8fcf7;
   }
 }
 @media (max-width:760px) {
@@ -585,6 +584,103 @@
   .brand { font-size: 0; }
   .page .choose { font-size: 13px; }
   .page .choose svg { display: none; }
+}
+
+/* Two-text practice. Choices and cues use independent fieldsets. */
+.shortRun { width: min(100%, 620px); margin-inline: auto; }
+.shortRail, .shortRail > span, .shortBar, .chatExample, .twoTexts button, .neutral, .cueRow div, .shortNav {
+  display: flex;
+  align-items: center;
+}
+.shortRail { border-top: 1px solid #30264c17; gap: 16px; height: 46px; }
+.shortRail > span { gap: 6px; color: var(--quiet); font-size: 13px; font-weight: 650; }
+.shortRail > span:last-child { color: var(--violet); }
+.shortBar { flex: 1; gap: 6px; }
+.shortBar i { height: 6px; flex: 1; background: var(--border); border-radius: 5px; transition: background .24s; }
+.shortBar [data-current="true"] { background: #a99bef; }
+.shortBar [data-done="true"] { background: var(--purple); }
+.quickScene { animation: arrive .23s ease-out; }
+.quickScene .intro { margin: clamp(6px, 2vh, 20px) auto 18px; }
+.page .quickScene h1 { font-size: clamp(25px, 3.1vw, 37px); }
+.page .quickScene .intro p { margin-top: 7px; }
+.chatExample {
+  background: #eeebff; color: #362f5e; border-radius: 20px 20px 20px 6px;
+  width: fit-content; max-width: 96%; margin: 0 0 15px 4px; padding: 12px 20px 12px 12px;
+  gap: 12px;
+}
+.avatar {
+  display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0;
+  background: #d6cafa; color: #50369d; border-radius: 50%;
+  font-size: 18px; font-weight: 740;
+}
+.chatExample div > span { display: block; font-size: 12px; font-weight: 660; color: #66568e; }
+.chatExample div > p { font-size: 17px; font-weight: 510; margin-top: 2px; }
+.decision { border: 1px solid var(--border); border-radius: 24px; padding: 21px; background: var(--paper); box-shadow: var(--shadow); }
+.inbox { padding: 0 4px 15px; }
+.inbox p { margin-top: 4px; font-size: 20px; font-weight: 640; letter-spacing: -.03em; }
+.shortRun fieldset { min-width: 0; }
+.twoTexts { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.twoTexts button {
+  text-align: left; border-radius: 16px; gap: 14px; min-height: 60px; padding: 11px 16px 11px 13px;
+  font-size: 18px; font-weight: 510; border: 1px solid var(--border); background: #fafaff;
+}
+.twoTexts button > svg { margin-left: auto; color: #a39ebb; }
+.letter {
+  display: grid; place-items: center; background: #eceaf5; border-radius: 10px; color: #534d6e;
+  height: 33px; width: 33px; font-size: 15px; font-weight: 720; flex-shrink: 0;
+}
+.neutral { gap: 9px; margin-top: 15px; }
+.neutral button, .cueRow button {
+  flex: 1; font-size: 15px; background: #fff; color: #57516e; font-weight: 610;
+  padding: 8px; border-radius: 13px; border: 1px solid var(--border);
+}
+.cueRow { width: 100%; animation: arrive .19s ease-out; }
+.page .cueRow { margin-top: 18px; }
+.cueRow legend { font-size: 15px; font-weight: 650; text-align: center; margin: 0 auto 8px; }
+.cueRow legend span { color: var(--quiet); font-weight: 450; margin-left: 4px; font-size: 14px; }
+.cueRow div { gap: 7px; }
+.cueRow button { border-radius: 24px; flex: auto; }
+.shortRun button[aria-pressed="true"] {
+  border-color: var(--purple); color: var(--violet); background: var(--lavender);
+  box-shadow: inset 0 0 0 1px var(--purple);
+}
+.twoTexts [aria-pressed="true"] .letter { color: white; background: var(--purple); }
+.twoTexts [aria-pressed="true"] svg { color: var(--purple); animation: hello .22s ease-out; }
+.shortNav { gap: 14px; margin-top: 18px; }
+.shortNav .primary { flex: 1; }
+@media (hover:hover) {
+  .shortRun button[aria-pressed="false"]:hover { background: #f6f4ff; border-color: #a698e3; }
+}
+@media (max-height:780px) {
+  .shortRail { height: 36px; }
+  .quickScene .intro { margin: 5px auto 13px; }
+  .chatExample { padding-block: 9px; margin-bottom: 10px; }
+  .decision { padding: 16px; }
+  .inbox { padding-bottom: 10px; }
+  .twoTexts button { min-height: 56px; padding-block: 9px; }
+  .neutral, .shortNav, .page .cueRow { margin-top: 11px; }
+}
+@media (max-width:640px) {
+  .shortRail { height: 40px; gap: 12px; }
+  .shortRail > span { font-size: 12px; }
+  .page .quickScene h1 { font-size: clamp(22px, 6.5vw, 29px); }
+  .page .quickScene .intro p { font-size: 14px; max-width: 280px; margin-inline: auto; }
+  .chatExample { padding: 10px 14px 10px 10px; margin-left: 1px; gap: 10px; }
+  .chatExample div > p { font-size: 16px; }
+  .decision { padding: 13px; border-radius: 20px; }
+  .inbox { padding: 1px 2px 12px; }
+  .inbox p { font-size: 18px; }
+  .twoTexts button { font-size: 16px; padding: 12px 10px; gap: 10px; min-height: 60px; }
+  .letter { height: 28px; width: 28px; font-size: 14px; }
+  .neutral, .cueRow div { gap: 6px; }
+  .neutral button { font-size: 14px; padding: 7px 4px; }
+  .cueRow button { font-size: 14px; padding: 6px 8px; }
+  .shortNav { gap: 10px; }
+}
+@media (max-width:370px) {
+  .cueRow div { display: grid; grid-template-columns: 1fr 1fr; }
+  .neutral button { font-size: 13px; }
+  .shortRail > span:last-child svg { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .page *, .page *::before, .page *::after { animation: none !important; transition: none !important; }
