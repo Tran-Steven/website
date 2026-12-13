@@ -141,11 +141,11 @@ const context = vm.createContext({
 });
 const frontend = fs.readFileSync(path.join(__dirname, "../pages/review.tsx"), "utf8");
 const compiled = ts.transpileModule(frontend, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-vm.runInContext(compiled + "\nexports.testUseReview = useReview; exports.flow = { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers, blankPractice };", context);
+vm.runInContext(compiled + "\nexports.testUseReview = useReview; exports.flow = { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers, blankPractice, splitNote, changeNote };", context);
 hook = moduleObject.exports.testUseReview;
 
 function checkReviewFlow() {
-  const { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers, blankPractice } = moduleObject.exports.flow;
+  const { firstOpen, remaining, withVoice, withFlag, cite, demoAllowed, complete, emptyAnswers, blankPractice, splitNote, changeNote } = moduleObject.exports.flow;
   const original = emptyAnswers(syntheticPacket);
   assert.equal(firstOpen(syntheticPacket, original).stage, "voice");
   let a = withVoice(original.items["synthetic-0"], "A");
@@ -155,6 +155,13 @@ function checkReviewFlow() {
   const marker = cite("", "B3");
   assert.equal(marker, "[Set B · Reply 3]");
   assert.equal(cite(marker, "B3"), "");
+  assert.equal(splitNote(marker).typed, "");
+  assert.equal(changeNote(marker, "my words"), marker + "\nmy words");
+  assert.equal(changeNote(marker + "\nmy words", ""), marker);
+  assert.equal(changeNote("no example", "edited"), "edited");
+  assert.equal(changeNote(marker, "a".repeat(splitNote(marker).limit)).length, 800);
+  assert.equal(changeNote(marker, "a".repeat(800)), marker);
+  assert.equal(cite(changeNote(marker, "my words"), "B3"), "my words");
   assert.equal(cite(cite("My own words", "B3"), "A1"), "[Set A · Reply 1]\nMy own words");
   assert.equal(cite("a".repeat(800), "A1"), "a".repeat(800));
   assert.equal(cite("my text", "C3"), "my text");

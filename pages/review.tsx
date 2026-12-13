@@ -524,11 +524,24 @@ function withFlag(row: Row, ordinal: number, flag: Flag): Row {
 
 // An explicit example points at a specific reply in this same blinded row.
 // Never infer a rationale, quote the conversation or overwrite typed feedback.
+function splitNote(note: string) {
+  const mark = note.match(/^(\[Set [AB] · Reply [123]\])(?:\n|$)/);
+  const marker = mark ? mark[1] : "";
+  const typed = mark ? note.slice(mark[0].length) : note;
+  return { marker, typed, limit: marker ? 800 - marker.length - 1 : 800 };
+}
+
+function changeNote(note: string, typed: string) {
+  const { marker, limit } = splitNote(note);
+  if (typed.length > limit) return note;
+  return marker && typed ? marker + "\n" + typed : marker || typed;
+}
+
 function cite(note: string, reference: string): string {
   if (!/^[AB][123]$/.test(reference)) return note;
   const marker = "[Set " + reference[0] + " · Reply " + reference[1] + "]";
-  const typed = note.replace(/^\[Set [AB] · Reply [123]\](?:\n|$)/, "");
-  if (note === marker || note.startsWith(marker + "\n")) return typed;
+  const { marker: existing, typed } = splitNote(note);
+  if (existing === marker) return typed;
   const next = marker + (typed ? "\n" + typed : "");
   return next.length <= 800 ? next : note;
 }
@@ -645,8 +658,8 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
   const marked = [...row.A, ...row.B].filter((tags) => tags.length > 0).length;
   const inFacts = stage === "facts";
   const inReason = stage === "reason";
-  const typedNote = row.note.replace(/^\[Set [AB] · Reply [123]\](?:\n|$)/, "");
-  const noteExpanded = showNote || !!typedNote;
+  const note = splitNote(row.note);
+  const noteExpanded = showNote || !!note.typed;
   const doneHere = voiceComplete(row) ? 1 + marked : marked;
 
   function go(destination: Step) {
@@ -705,7 +718,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
   }
 
   const prompt = stage === "voice" ? (demo ? "Which sounds more like Jo?" : "Which sounds more like her?") :
-    inReason ? "What tipped you off?" : inFacts ? "What’s in this reply?" :
+    inReason ? "What tipped you off?" : inFacts ? "What does this reply do?" :
     allDone ? "Ready to finish?" : "Your progress";
 
   return <div className={styles.workspace} data-stage={stage}>
@@ -730,7 +743,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
         <h1 tabIndex={-1} ref={title}>{prompt}</h1>
         {stage === "voice" && <p>Both sets answer <strong>one text.</strong> Each line is a separate way {demo ? "Jo" : "she"} might reply.</p>}
         {inReason && <p>You chose <strong>{voiceOptions.find((o) => o.value === row.voice)?.label}</strong>. Tap the line that stood out or write a few words.</p>}
-        {inFacts && <p>Just use what’s shown. No need to guess.</p>}
+        {inFacts && <p>Use only the message and any facts shown here.</p>}
         {stage === "summary" && <p>{allDone ? "You can still change any answer." : "Pick up where you left off or revisit a situation."}</p>}
       </div>
 
@@ -747,7 +760,7 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
               {row.basis === value && <Icon name="check" size={16}/>}{label}</button>)}
           </div>
         </fieldset>}
-        {!inReason && <p className={styles.caption}>Go by her wording and rhythm. We’ll check the details later.</p>}
+        {!inReason && <p className={styles.caption}>Go by her wording and rhythm, even if you prefer a different answer.</p>}
         <div className={styles.pair}>
           {sides.map((group) => <section className={styles.deck} key={group} aria-label={"Set " + group} data-picked={row.voice === group && !inReason}>
             <div className={styles.deckHead}>
@@ -778,15 +791,15 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
             <button type="button" disabled={locked} aria-pressed={row.voice === "tie"} onClick={() => chooseVoice("tie")}>Both fit equally</button>
             <button type="button" disabled={locked} aria-pressed={row.voice === "insufficient"} onClick={() => chooseVoice("insufficient")}>I can’t tell</button>
           </div>
-          <p className={styles.helper}>Only pick a tie if both sound like her.</p>
+          <p className={styles.helper}>Pick a tie only when both sound like her.</p>
         </> : <div className={styles.noteBox}>
           {!noteExpanded && <button type="button" className={styles.hintButton} disabled={locked} onClick={() => setShowNote(true)}>
             <Icon name="pen" size={16}/>{row.note.trim() ? "Add a note (optional)" : "Write a note instead"}
           </button>}
           {noteExpanded && <>
-            <label htmlFor="review-note">What stood out? <span>A few words are enough</span></label>
-            <textarea className={styles.note} id="review-note" rows={2} maxLength={800} disabled={locked}
-              value={row.note} onChange={(ev) => { const note = ev.target.value; edit((prev) => ({ ...prev, note })); }}
+            <label htmlFor="review-note">What stood out? <span>{note.limit - note.typed.length < 60 ? (note.limit - note.typed.length) + " characters left" : "A few words are enough"}</span></label>
+            <textarea className={styles.note} id="review-note" rows={2} maxLength={note.limit} disabled={locked}
+              value={note.typed} onChange={(ev) => { const value = ev.target.value; edit((prev) => ({ ...prev, note: changeNote(prev.note, value) })); }}
               placeholder="A phrase, a habit, the way she jokes…" />
           </>}
         </div>}
@@ -821,10 +834,10 @@ function ReviewFlow({ packet, answers, update, demo = false, locked = false, fin
           <div className={styles.quick}>
             <button type="button" disabled={locked} aria-pressed={marks.includes("clear")}
               onClick={(ev) => quick("clear", ev.detail > 1)}>
-              <span>Just a reply<small>Nothing else applies</small></span><Icon name="arrow"/></button>
+              <span>None of these<small>Nothing below fits</small></span><Icon name="arrow"/></button>
             <button type="button" disabled={locked} aria-pressed={marks.includes("unclear")}
               onClick={(ev) => quick("unclear", ev.detail > 1)}>
-              <span>I can’t tell<small>Leave unresolved</small></span><Icon name="arrow"/></button>
+              <span>I can’t tell<small>No need to guess</small></span><Icon name="arrow"/></button>
           </div>
           <div className={styles.boardHead}>
             <h2>Or mark what fits</h2><span>Choose any that apply</span>
@@ -1092,8 +1105,8 @@ function QuickPractice() {
       </div>
       <section className={styles.quickScene} key={round}>
         <div className={styles.intro}>
-          <h1 tabIndex={-1} ref={heading}>Which reply sounds like Jo?</h1>
-          <p>Go with your first impression. It’s fine to be unsure.</p>
+          <h1 tabIndex={-1} ref={heading}><span className={styles.srOnly}>Text {round + 1} of {total}. </span>Which reply sounds like Jo?</h1>
+          <p>Go with your gut. Unsure is fine.</p>
         </div>
 
         <div className={styles.chatExample}>
@@ -1103,7 +1116,7 @@ function QuickPractice() {
 
         <div className={styles.decision}>
           <div className={styles.inbox}>
-            <div className={styles.contextHead}><span className={styles.pip}/>Incoming text</div>
+            <div className={styles.contextHead}><span className={styles.pip}/>Text to Jo</div>
             <p>{chat.incoming}</p>
           </div>
           <fieldset>

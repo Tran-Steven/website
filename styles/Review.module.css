@@ -579,7 +579,7 @@
   .page .rail { gap: 8px; }
   .tracker { gap: 10px; }
   .tracker > div { gap: 4px; }
-  .tracker button { width: 32px; }
+  .tracker button { width: clamp(25px, 9vw, 32px); }
   .header .saved svg { display: none; }
   .brand { font-size: 0; }
   .page .choose { font-size: 13px; }
@@ -664,7 +664,7 @@
   .shortRail { height: 40px; gap: 12px; }
   .shortRail > span { font-size: 12px; }
   .page .quickScene h1 { font-size: clamp(22px, 6.5vw, 29px); }
-  .page .quickScene .intro p { font-size: 14px; max-width: 280px; margin-inline: auto; }
+  .page .quickScene .intro p { font-size: 14px; }
   .chatExample { padding: 10px 14px 10px 10px; margin-left: 1px; gap: 10px; }
   .chatExample div > p { font-size: 16px; }
   .decision { padding: 13px; border-radius: 20px; }
@@ -675,10 +675,22 @@
   .neutral, .cueRow div { gap: 6px; }
   .neutral button { font-size: 14px; padding: 7px 4px; }
   .cueRow button { font-size: 14px; padding: 6px 8px; }
-  .shortNav { gap: 10px; }
+  .shortNav {
+    position: sticky; bottom: 0; gap: 10px; z-index: 2; margin-top: 4px;
+    padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+    background: linear-gradient(to bottom, #f8f8fc00, #f8f8fc 10px);
+  }
+  .quickScene button { scroll-margin-bottom: 80px; }
 }
 @media (max-width:370px) {
   .cueRow div { display: grid; grid-template-columns: 1fr 1fr; }
+  .chatExample { max-width: 100%; padding: 8px 10px; gap: 8px; }
+  .avatar { width: 29px; height: 29px; font-size: 15px; }
+  .chatExample div > p { font-size: 15px; }
+  .page .quickScene h1 { font-size: clamp(20px, 6.2vw, 23px); }
+  .twoTexts button { padding: 9px; gap: 8px; font-size: 15px; min-height: 53px; }
+  .shortRail { height: 32px; }
+  .quickScene .intro { margin-bottom: 10px; }
   .neutral button { font-size: 13px; }
   .shortRail > span:last-child svg { display: none; }
 }
