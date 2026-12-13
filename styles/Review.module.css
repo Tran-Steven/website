@@ -684,7 +684,7 @@
   /* A transformed parent would move the fixed controls with the card. */
   .quickScene { animation: none; }
   .quickScene .decision { animation: arrive .23s ease-out; }
-  .quickScene button { scroll-margin-bottom: 80px; }
+  .quickScene button, .quickScene .cueRow { scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 @media (max-width:370px) {
   .cueRow div { display: grid; grid-template-columns: 1fr 1fr; }

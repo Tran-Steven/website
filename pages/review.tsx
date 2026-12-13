@@ -1070,6 +1070,7 @@ function QuickPractice() {
   const [round, setRound] = useState(0);
   const [rows, setRows] = useState(blankPractice);
   const heading = useRef<HTMLHeadingElement>(null);
+  const optionalCue = useRef<HTMLFieldSetElement>(null);
   const total = quickChats.length;
   const done = round === total;
   const chat = quickChats[round];
@@ -1087,6 +1088,17 @@ function QuickPractice() {
   function pick(value: QuickPick) {
     setRows((before) => before.map((prev, i) =>
       i === round && prev.pick !== value ? { pick: value, cue: "" } : prev));
+    // Expose the optional controls above the bottom bar without moving focus.
+    if ((!row.pick || row.pick === "I can’t tell") && value !== "I can’t tell") {
+      requestAnimationFrame(() => {
+        if (window.matchMedia("(max-width: 640px)").matches) {
+          optionalCue.current?.scrollIntoView({
+            block: "nearest",
+            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" as ScrollBehavior : "smooth",
+          });
+        }
+      });
+    }
   }
 
   return <Frame demo right={<button className={styles.quiet} type="button" aria-label="Restart practice" onClick={() => { setRows(blankPractice()); move(0); }}><Icon name="undo"/><span className={styles.resetText}>Restart</span></button>}>
@@ -1133,7 +1145,7 @@ function QuickPractice() {
             </div>
           </fieldset>
         </div>
-        {row.pick && row.pick !== "I can’t tell" && <fieldset className={styles.cueRow}>
+        {row.pick && row.pick !== "I can’t tell" && <fieldset className={styles.cueRow} ref={optionalCue}>
           <legend>What stood out? <span>Optional</span></legend>
           <div>{cues.map((cue) => <button key={cue} type="button" aria-pressed={row.cue === cue}
             onClick={() => setRows((before) => before.map((prev, i) =>
