@@ -16,7 +16,7 @@ async function exercise(page, width) {
   assert.equal(await button("Compare").isDisabled(), true);
   const shot = process.env.PRACTICE_SHOTS;
   if (shot && (width === 390 || width === 1360)) {
-    const image = await page.screenshot({ animations: "disabled", fullPage: true });
+    const image = await page.screenshot({ animations: "disabled", fullPage: width > 800 });
     assert.ok(image.length < 2000000);
     await fs.writeFile(path.join(shot, "practice-" + width + ".png"), image, { flag: "wx" });
   }
@@ -47,6 +47,7 @@ async function exercise(page, width) {
   await page.getByText("Practice note", { exact: true }).waitFor();
   await button("Next reply").click();
   for (let n = 2; n <= 6; n++) await button("Skip reply").click();
+  assert.equal(await page.getByText("Skipped", { exact: true }).count(), 5);
   await button("Compare").click();
   await button("Both plausible").click();
   await active("Both plausible");
@@ -72,7 +73,7 @@ async function main() {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   let browser;
   try {
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE, headless: true,
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE, headless: true, chromiumSandbox: true,
       args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
     const local = "http://127.0.0.1:" + server.address().port;
     for (const width of [1360, 390, 320]) {

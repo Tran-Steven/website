@@ -394,11 +394,12 @@
   .study .minor { min-height: 36px; }
 }
 @media (max-width: 430px) {
-  .private { font-size: 0; width: auto; }
-  .private::after { content: "Practice"; font-size: 12px; }
+  .private { font-size: 12px; width: auto; }
+  .private span { display: none; }
   .actions { gap: 3px; }
-  .study .pause { padding-inline: 3px; }
+  .study .pause { margin-left: 6px; padding: 3px 7px; border: 1px solid var(--edge); border-radius: 7px; }
 }
 @media (max-width: 360px) {
   .brand svg { display: none; }
+  .study .pause { margin-left: 2px; }
 }

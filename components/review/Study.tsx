@@ -64,7 +64,12 @@ function Note({ value, update, overall = false }: { value: string; update: (text
       <small>Optional</small>
     </label>
     <textarea id="observation" value={value} rows={2} maxLength={1200} autoComplete="off" spellCheck={false}
-      placeholder={overall ? "You can explain a close call, a mixed set or a tie." : "A phrase she’d use, a detail that feels wrong, or why it’s hard to tell…"}
+      placeholder={overall ? "You can explain a close call, a mixed set or a tie." : "Which words or details led you to that judgment?"}
+      onFocus={ev => {
+        const box = ev.currentTarget;
+        if (box.getBoundingClientRect().bottom > window.innerHeight - 90)
+          box.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior });
+      }}
       onChange={ev => update(ev.target.value)}/>
     {value.length > 1050 && <small role="status">{1200 - value.length} characters left</small>}
   </div>;
@@ -197,14 +202,14 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
   </dialog>;
 }
 
-function SummaryRow({ text, detail, open }: { text: string; detail: Reply; open: () => void }) {
+function SummaryRow({ text, detail, skipped, open }: { text: string; detail: Reply; skipped: boolean; open: () => void }) {
   return <button type="button" className={s.summaryRow} onClick={open}>
     <span className={s.mainText}>{text}<Icon name="note" size={16}/></span>
-    <span className={s.resultLine}>
+    {skipped ? <span>Skipped</span> : <span className={s.resultLine}>
       <span>Voice <b>{detail.voice || "Unrated"}</b>{detail.confidence && " · " + detail.confidence}</span>
       <span>Fit <b>{detail.sense || "Unrated"}</b></span>
       <span>Facts <b>{detail.claims.join(", ") || "Unchecked"}</b></span>
-    </span>
+    </span>}
     {detail.phrase && <span>Marked · <mark>{highlight(text, detail.phrase)}</mark></span>}
     {detail.basis.length > 0 && <span>{detail.basis.join(" · ")}{detail.preference && " · " + detail.preference}</span>}
     {(detail.knowledge || detail.continuity) && <span>{[detail.knowledge, detail.continuity].filter(Boolean).join(" · ")}</span>}
@@ -297,6 +302,7 @@ export default function Study() {
   const nextText = orig ? "Back to " + (orig === "Compare" ? "comparison" : "overview")
     : stage === "Replies" ? !hasObservation(row) ? "Skip reply" : index === total - 1 ? "Review notes" : "Next reply"
     : stage === "Compare" ? (!reading.choice && !reading.note.trim() ? "Skip comparison" : "Review notes") : last ? "Finish practice" : "Next conversation";
+  const skipped = (n: number) => !hasObservation(reading.replies[n]) && visits(log, scenario, n).length > 0;
   const first = stage === "Replies" && !index && !scene;
   const which = "Conversation " + (scene + 1) + " of " + scenes.length;
   const comparing = stage === "Compare";
@@ -310,7 +316,7 @@ export default function Study() {
       <div className={s.topInner}>
         <Brand/>
         <div className={s.actions}>
-          <span className={s.private}>Practice <span>· </span>This tab only</span>
+          <span className={s.private}>Practice<span> · This tab only</span></span>
           {!done && !paused && <button type="button" className={s.pause} onClick={() => {
             keep(); setPaused(true);
           }}>Pause</button>}
@@ -373,7 +379,7 @@ export default function Study() {
             <p><strong>Jo</strong>{pair.reply}</p>
           </div>)}
         </section>
-        <div className={s.fiction}>All texts in this practice session are fictional.</div>
+        <div className={s.fiction}>Fictional practice only. Keep private conversations out of your notes.</div>
       </aside>
 
       <div className={s.workspace}>
@@ -460,7 +466,7 @@ export default function Study() {
                 <span>{canCompare ? reading.choice || "Optional · Compare now" : "Visit or skip each reply first"}{reading.confidence && " · " + reading.confidence}</span>
                 {reading.note.trim() && <span className={s.annotation}>{reading.note}</span>}
               </button>
-              {options.map((text, n) => <SummaryRow key={n} text={text} detail={reading.replies[n]} open={() => go("Replies", n, scene, "Overview")}/>)}
+              {options.map((text, n) => <SummaryRow key={n} text={text} detail={reading.replies[n]} skipped={skipped(n)} open={() => go("Replies", n, scene, "Overview")}/>)}
             </section>
           </>}
           </fieldset>
@@ -484,7 +490,7 @@ export default function Study() {
           {options.map((text, n) => <button key={n} type="button" aria-current={judging && n === index ? "step" : undefined}
             onClick={() => go("Replies", n, scene, stage === "Replies" ? null : stage)}>
             <span className={s.ordinal}>{n + 1}</span>
-            <span>{text}<small>{hasObservation(reading.replies[n]) ? "Has observations" : "Unreviewed"}</small></span>
+            <span>{text}<small>{hasObservation(reading.replies[n]) ? "Has observations" : skipped(n) ? "Skipped" : "Unreviewed"}</small></span>
             <Icon name="right"/>
           </button>)}
         </div>
