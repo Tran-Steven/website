@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  type Claim, type Group, type Reading, type Reply,
+  type Claim, type Group, type Reading, type Reply, type Visit,
   blank, claims, compare, comparisons, confidence, coverage, examples, gaps, grade,
-  hasObservation, hasWork, lines, moves, order, scenes, selectClaim, sense, toggle, voice,
+  hasObservation, hasWork, lines, moves, positions, scenes, selectClaim, sense, toggle, voice,
+  access, basis, continuity, highlight, preference, ready, remember, revisionLimit, visits,
 } from "@lib/review/study";
 import s from "@styles/Study.module.css";
 
@@ -80,10 +81,10 @@ const definitions: Record<Claim, string> = {
 
 function Details({ row, edit }: { row: Reply; edit: (patch: Partial<Reply>) => void }) {
   const [open, setOpen] = useState(false);
-  const count = row.claims.length + row.moves.length;
+  const count = row.claims.length + row.moves.length + Number(!!row.knowledge) + Number(!!row.continuity);
   return <div className={s.facts}>
     <button type="button" className={s.reveal} aria-expanded={open} aria-controls="detail-check" onClick={() => setOpen(!open)}>
-      <Icon name="flag"/><span>Facts &amp; assumptions</span>
+      <Icon name="flag"/><span>Context, facts &amp; assumptions</span>
       <small>{count ? count + (count === 1 ? " observation" : " observations") : "Optional"}</small>
       <Icon name="down"/>
     </button>
@@ -98,6 +99,12 @@ function Details({ row, edit }: { row: Reply; edit: (patch: Partial<Reply>) => v
           <span>{tag}<small>{definitions[tag]}</small></span>
         </button>)}
       </div>
+      <h3>Could Jo know this at this point?</h3>
+      <Options label="Knowledge access" values={access} active={row.knowledge} compact
+        select={v => edit({ knowledge: row.knowledge === v ? null : v })}/>
+      <h3>Does it follow the earlier exchange?</h3>
+      <Options label="Continuity" values={continuity} active={row.continuity} compact
+        select={v => edit({ continuity: row.continuity === v ? null : v })}/>
       <h3>What else is it doing?</h3>
       <div className={s.moves} role="group" aria-label="What the reply does">
         {moves.map(tag => <button key={tag} type="button" aria-pressed={row.moves.includes(tag)}
@@ -105,6 +112,73 @@ function Details({ row, edit }: { row: Reply; edit: (patch: Partial<Reply>) => v
       </div>
     </div>
   </div>;
+}
+
+function Phrase({ text, row, edit }: { text: string; row: Reply; edit: (patch: Partial<Reply>) => void }) {
+  const [marking, setMarking] = useState(false);
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const range = row.phrase;
+  function pick(n: number) {
+    if (anchor === null) {
+      setAnchor(n);
+      edit({ phrase: [n, n] });
+    } else {
+      edit({ phrase: [Math.min(n, anchor), Math.max(n, anchor)] });
+      setAnchor(null);
+      setMarking(false);
+    }
+  }
+  return <div className={s.phrase}>
+    <button type="button" className={s.minor} aria-expanded={marking}
+      onClick={() => { setMarking(!marking); setAnchor(null); }}>
+      {range ? <>Marked <mark>{highlight(text, range)}</mark></> : "Mark a phrase"}
+    </button>
+    {range && <button type="button" className={s.minor} onClick={() => {
+      edit({ phrase: null }); setAnchor(null); setMarking(false);
+    }}>Clear mark</button>}
+    {marking && <div role="group" aria-label="Mark words" className={s.wordPicker}>
+      <p>{anchor === null ? "Choose the first word." : "Choose the last word, or tap the same word again."}</p>
+      {text.split(" ").map((word, n) => <button type="button" key={n} onClick={() => pick(n)}
+        aria-pressed={Boolean(range && n >= range[0] && n <= range[1])}>{word}</button>)}
+    </div>}
+  </div>;
+}
+
+function Basis({ row, edit }: { row: Reply; edit: (patch: Partial<Reply>) => void }) {
+  return <div className={s.basis}>
+    <p>What’s guiding you? <small>Optional</small></p>
+    <div className={s.compact} role="group" aria-label="Basis of observation">
+      {basis.map(v => <button type="button" key={v} aria-pressed={row.basis.includes(v)}
+        onClick={() => edit({ basis: toggle(row.basis, v),
+          preference: v === "My preference" ? null : row.preference })}>{v}</button>)}
+    </div>
+    {row.basis.includes("My preference") && <div className={s.certainty}>
+      <span>How strong is your preference?</span>
+      <Options label="Preference strength" values={preference} active={row.preference} compact
+        select={v => edit({ preference: row.preference === v ? null : v })}/>
+    </div>}
+    {row.basis.includes("I remember, but can’t verify") && <p className={s.explain}>This stays a personal recollection.</p>}
+  </div>;
+}
+
+function Revisions({ entries }: { entries: Visit[] }) {
+  if (!entries.length) return null;
+  return <details className={s.past}>
+    <summary>Earlier notes in this tab ({entries.length})</summary>
+    {entries.map(({ answer, revision, skipped, afterGrouping }) => <section key={revision}>
+      <b>{revision === 1 ? "First pass" : "Revision " + revision}</b>
+      {afterGrouping && <small> · After grouping</small>}
+      {skipped ? <p>Skipped</p> : "voice" in answer ? <>
+        <p>{[answer.voice, answer.sense, answer.knowledge, answer.continuity, ...answer.gaps,
+          ...answer.basis, ...answer.claims, ...answer.moves].filter(Boolean).join(" · ")}</p>
+        {answer.phrase && <mark>{highlight(entries[0].text, answer.phrase)}</mark>}
+        {answer.preference && <p>Preference · {answer.preference}</p>}
+        {answer.examples.length > 0 && <p>Examples · {answer.examples.map(i => i + 1).join(", ")}</p>}
+      </> : <p>{answer.choice}</p>}
+      {answer.confidence && <p>Confidence · {answer.confidence}</p>}
+      {answer.note && <p>{answer.note}</p>}
+    </section>)}
+  </details>;
 }
 
 function Dialog({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
@@ -131,6 +205,9 @@ function SummaryRow({ text, detail, open }: { text: string; detail: Reply; open:
       <span>Fit <b>{detail.sense || "Unrated"}</b></span>
       <span>Facts <b>{detail.claims.join(", ") || "Unchecked"}</b></span>
     </span>
+    {detail.phrase && <span>Marked · <mark>{highlight(text, detail.phrase)}</mark></span>}
+    {detail.basis.length > 0 && <span>{detail.basis.join(" · ")}{detail.preference && " · " + detail.preference}</span>}
+    {(detail.knowledge || detail.continuity) && <span>{[detail.knowledge, detail.continuity].filter(Boolean).join(" · ")}</span>}
     {detail.gaps.length > 0 && <span>Uncertain · {detail.gaps.join(" · ")}</span>}
     {detail.moves.length > 0 && <span>{detail.moves.join(" · ")}</span>}
     {detail.examples.length > 0 && <span>Linked examples · {detail.examples.map(n => n + 1).join(", ")}</span>}
@@ -139,6 +216,8 @@ function SummaryRow({ text, detail, open }: { text: string; detail: Reply; open:
 }
 export default function Study() {
   const [readings, setReadings] = useState(blank);
+  const [log, setLog] = useState<Visit[]>([]);
+  const [paused, setPaused] = useState(false);
   const [scene, setScene] = useState(0);
   const [index, setIndex] = useState(0);
   const [stage, setStage] = useState<Stage>("Replies");
@@ -155,17 +234,30 @@ export default function Study() {
   const counts = coverage(reading);
   const last = scene === scenes.length - 1;
   const open = readings.reduce((n, r) => n + coverage(r).open, 0);
-  const hasData = readings.some(hasWork);
+  const hasData = readings.some(hasWork) || log.length > 0;
+  const position = stage === "Compare" ? -1 : index;
+  const previous = visits(log, scenario, position);
+  const full = previous.length >= revisionLimit;
+  const canCompare = ready(log, scenario);
+
+  function keep(skip = false) {
+    if (stage === "Overview" || full || (stage === "Replies" && !skip && !hasObservation(row) && !previous.length)) return;
+    setLog(v => remember(v, scenario, position, reading, previous.length));
+  }
 
   function change(patch: Partial<Reading>) {
+    if (full) return;
     setReadings(prev => prev.map((v, n) => n === scene ? { ...v, ...patch } : v));
   }
   function edit(patch: Partial<Reply>) {
+    if (full) return;
     setReadings(prev => prev.map((v, n) => n !== scene ? v : {
       ...v, replies: v.replies.map((r, i) => i === index ? { ...r, ...patch } : r),
     }));
   }
-  function go(next: Stage, pos = index, which = scene, origin: Stage | null = null) {
+  function go(next: Stage, pos = index, which = scene, origin: Stage | null = null, skip = false) {
+    if (next === "Compare" && !ready(log, scenes[which])) return;
+    keep(skip);
     setPanel(null);
     setOrig(origin);
     setStage(next);
@@ -179,24 +271,31 @@ export default function Study() {
   }
   function discard(finish = false) {
     setReadings(blank());
+    setLog([]);
+    setPaused(false);
+    setPanel(null);
     setDone(finish);
-    go("Replies", 0, 0);
+    setScene(0);
+    setIndex(0);
+    setOrig(null);
+    setStage("Replies");
+    setShowExamples(false);
   }
   function next() {
-    if (orig) return go(orig);
-    if (stage === "Replies") return index === total - 1 ? go("Compare") : go("Replies", index + 1);
+    if (orig) return go(orig, index, scene, null, true);
+    if (stage === "Replies") return go(index === total - 1 ? "Overview" : "Replies", Math.min(total - 1, index + 1), scene, null, true);
     if (stage === "Compare") return go("Overview");
     return last ? setPanel("finish") : go("Replies", 0, scene + 1);
   }
   function back() {
     if (orig) return go(orig);
-    if (stage === "Overview") return go("Compare");
+    if (stage === "Overview") return go("Replies", total - 1);
     if (stage === "Compare") return go("Replies", total - 1);
     if (index > 0) return go("Replies", index - 1);
     if (scene > 0) go("Overview", 0, scene - 1);
   }
   const nextText = orig ? "Back to " + (orig === "Compare" ? "comparison" : "overview")
-    : stage === "Replies" ? index === total - 1 ? "Compare sets" : "Next reply"
+    : stage === "Replies" ? !hasObservation(row) ? "Skip reply" : index === total - 1 ? "Review notes" : "Next reply"
     : stage === "Compare" ? (!reading.choice && !reading.note.trim() ? "Skip comparison" : "Review notes") : last ? "Finish practice" : "Next conversation";
   const first = stage === "Replies" && !index && !scene;
   const which = "Conversation " + (scene + 1) + " of " + scenes.length;
@@ -211,7 +310,10 @@ export default function Study() {
       <div className={s.topInner}>
         <Brand/>
         <div className={s.actions}>
-          <span className={s.private}>Practice <span>· </span>Nothing saved</span>
+          <span className={s.private}>Practice <span>· </span>This tab only</span>
+          {!done && !paused && <button type="button" className={s.pause} onClick={() => {
+            keep(); setPaused(true);
+          }}>Pause</button>}
           {!done && <button type="button" onClick={() => setPanel("guide")} className={s.help} aria-label="Review guide">
             <Icon name="info"/><span>Guide</span>
           </button>}
@@ -219,7 +321,11 @@ export default function Study() {
         </div>
       </div>
     </header>
-    {done ? <section className={s.end}>
+    {paused ? <section className={s.end}>
+      <h1>Practice paused</h1>
+      <p>Your place and notes stay in this tab until you reload, close it or end practice.</p>
+      <button type="button" className={s.primary} onClick={() => setPaused(false)}>Resume practice<Icon name="next"/></button>
+    </section> : done ? <section className={s.end}>
       <h1 tabIndex={-1} ref={heading}>Practice complete</h1>
       <p>Your practice notes were cleared. Nothing was sent, saved or used for training.</p>
       <button type="button" className={s.primary} onClick={() => discard()}>Start again<Icon name="next"/></button>
@@ -234,12 +340,16 @@ export default function Study() {
           </div>
         </div>
         <section className={s.message}>
-          <h2>Message to Jo</h2>
+          <h2>Fictional conversation</h2>
+          <div className={s.thread}>
+            {scenario.history.map(([who, text], n) => <div key={n}><b>{who}</b><span>{text}</span></div>)}
+          </div>
+          <h2>Sam asks Jo</h2>
           <p>{scenario.message}</p>
         </section>
         <div className={s.background}>
           {scenario.facts.length ? <>
-            <h3>Known details</h3>
+            <h3>In this scene</h3>
             {scenario.facts.map(fact => <p key={fact}>{fact}</p>)}
           </> : <p>No other facts were given.</p>}
         </div>
@@ -269,7 +379,8 @@ export default function Study() {
       <div className={s.workspace}>
         <div className={s.navLine}>
           <nav className={s.tabs} aria-label="Review stages">
-            {stages.map(name => <button key={name} type="button" aria-current={stage === name ? "step" : undefined} onClick={() => go(name)}>{name}</button>)}
+            {stages.map(name => <button key={name} type="button" disabled={name === "Compare" && !canCompare}
+              title={name === "Compare" && !canCompare ? "Visit or skip each reply first" : undefined} aria-current={stage === name ? "step" : undefined} onClick={() => go(name)}>{name}</button>)}
           </nav>
           <button type="button" className={s.browse} onClick={() => setPanel("browse")} aria-label="Browse all replies">
             <Icon name="list"/><span>All replies</span>
@@ -277,6 +388,7 @@ export default function Study() {
         </div>
 
         <div className={s.scene} key={scene + "/" + stage + "/" + index}>
+          <fieldset className={s.inputs} disabled={stage !== "Overview" && full}>
           {judging ? <>
             <section className={s.active}>
               <div className={s.counter}>
@@ -286,7 +398,8 @@ export default function Study() {
                 </div>
               </div>
               <h1 tabIndex={-1} ref={heading}>{options[index]}</h1>
-              <p>Each option answers the original message on its own.</p>
+              <p>One possible reply to Sam. Judge it on its own or skip it.</p>
+              <Phrase text={options[index]} row={row} edit={edit}/>
             </section>
             <section className={s.question}>
               <h2>How much does this sound like Jo?</h2>
@@ -305,6 +418,7 @@ export default function Study() {
               <Options label="Conversation fit" values={sense} active={row.sense} select={v => edit({ sense: row.sense === v ? null : v })}/>
             </section>
             <Note value={row.note} update={v => edit({ note: v })}/>
+            <Basis row={row} edit={edit}/>
             <Details row={row} edit={edit}/>
           </> : comparing ? <>
             <section className={s.headline}>
@@ -316,14 +430,14 @@ export default function Study() {
               {(["A", "B"] as Group[]).map(group => <section key={group}>
                 <h2>Set {group}</h2>
                 {scenario.replies[group].map((text, slot) => {
-                  const n = order.findIndex(([g, j]) => g === group && j === slot);
+                  const n = positions(scenario).findIndex(([g, j]) => g === group && j === slot);
                   return <button type="button" key={slot} onClick={() => go("Replies", n, scene, "Compare")}>
                     <span>{text}</span><Icon name="note" size={15}/>
                   </button>;
                 })}
               </section>)}
             </div>
-            <p className={s.lineHelp}>Select any reply to revisit your notes on it.</p>
+            <p className={s.lineHelp}>Revisit a reply to add a correction. Your first pass stays separate.</p>
             <div className={s.compareGrid} role="group" aria-label="Relative voice fit">
               {comparisons.map(v => <button type="button" key={v} aria-pressed={reading.choice === v} onClick={() => change(compare(reading, v))}>{v}</button>)}
             </div>
@@ -341,19 +455,22 @@ export default function Study() {
                 <span><b>{counts.voiceUnsure}</b> Can’t tell</span>
                 <span><b>{counts.voiceMissing}</b> Unrated</span>
               </div>
-              <button type="button" className={s.compareReview} onClick={() => go("Compare", index, scene, "Overview")}>
+              <button type="button" disabled={!canCompare} className={s.compareReview} onClick={() => go("Compare", index, scene, "Overview")}>
                 <span className={s.mainText}>Set comparison <Icon name="note" size={16}/></span>
-                <span>{reading.choice || "Not compared"}{reading.confidence && " · " + reading.confidence}</span>
+                <span>{canCompare ? reading.choice || "Optional · Compare now" : "Visit or skip each reply first"}{reading.confidence && " · " + reading.confidence}</span>
                 {reading.note.trim() && <span className={s.annotation}>{reading.note}</span>}
               </button>
               {options.map((text, n) => <SummaryRow key={n} text={text} detail={reading.replies[n]} open={() => go("Replies", n, scene, "Overview")}/>)}
             </section>
           </>}
+          </fieldset>
         </div>
 
+        {stage !== "Overview" && <Revisions entries={previous}/>}
+        {stage !== "Overview" && full && <p role="status">Practice history is full for this item. Its six entries are preserved in this tab.</p>}
         <div className={s.foot}>
           {orig ? <span className={s.footHint}>Edits stay on this page</span> : first
-            ? <span className={s.footHint}>Skip any question</span>
+            ? <span className={s.footHint}>Rate as much as you like</span>
             : <button type="button" className={s.back} onClick={back}><Icon name="prev" size={16}/>Back</button>}
 
           <button type="button" className={s.primary} onClick={next}>{nextText}<Icon name="next" size={17}/></button>

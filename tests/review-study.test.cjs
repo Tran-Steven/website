@@ -36,7 +36,7 @@ test("one reading per reply, all six identities survive regrouping", () => {
     const positions = review.order.map(([side, n]) => side + n);
     assert.deepEqual(values(positions).sort(), ["A0", "A1", "A2", "B0", "B1", "B2"]);
     review.lines(scene).forEach((text, i) => {
-      const [side, n] = review.order[i];
+      const [side, n] = review.positions(scene)[i];
       assert.equal(text, scene.replies[side][n]);
     });
   }
@@ -99,4 +99,61 @@ test("a proposal and a question need not be factual errors", () => {
   assert.deepEqual(values(sel(mixed, "Can’t tell")), ["Can’t tell"]);
   assert.deepEqual(values(sel(["Can’t tell"], "Contradicted")), ["Contradicted"]);
   assert.deepEqual(values(sel(["No factual claim"], "No factual claim")), []);
+});
+
+test("a visit stays with the exact reply, across skips, retries and corrections", () => {
+  const [scene, other] = review.scenes;
+  const reading = review.blank()[0];
+  const append = (log, base, pos = 0) => review.remember(log, scene, pos, reading, base);
+  const empty = append([], 0);
+  assert.equal(empty[0].skipped, true);
+  assert.equal(empty[0].diagnostic_only, true);
+  assert.equal(append(empty, 0), empty);
+  assert.throws(() => append(empty, 1, -1), /Individual replies/);
+  reading.replies[0].voice = "Can’t tell";
+  reading.replies[0].basis.push("I remember, but can’t verify");
+  reading.replies[0].phrase = [1, 3];
+  assert.throws(() => append(empty, 0), /Stale/);
+  const notes = append(empty, 1);
+  reading.replies[0].voice = "Plausible";
+  assert.equal(notes[1].answer.voice, "Can’t tell");
+  assert.equal(notes[1].skipped, false);
+  assert.equal(review.highlight(notes[1].text, notes[1].answer.phrase), "we can bring");
+  assert.throws(() => review.remember(notes, other, 0, reading, 2), /Unknown/);
+  assert.throws(() => append([{ ...empty[0], text: "unrelated" }], 1), /identity/);
+  [reading.replies[0], reading.replies[1]] = [reading.replies[1], reading.replies[0]];
+  assert.throws(() => append(empty, 1), /Unknown/);
+});
+
+test("optional comparison only follows individual visits and later edits retain exposure", () => {
+  const [scene, other] = review.scenes;
+  assert.notEqual(review.positions(scene)[0][0], review.positions(other)[0][0]);
+  const reading = review.blank()[0];
+  let log = [];
+  for (let i = 0; i < reading.replies.length; i++) log = review.remember(log, scene, i, reading, 0);
+  assert.equal(review.ready(log, scene), true);
+  assert.equal(review.ready(log, other), false);
+  reading.choice = "Both poor";
+  log = review.remember(log, scene, -1, reading, 0);
+  const reply = reading.replies[2];
+  reply.knowledge = "Unclear";
+  reply.continuity = "Loses the thread";
+  reply.basis = ["My preference"];
+  reply.preference = "Strong";
+  log = review.remember(log, scene, 2, reading, 1);
+  const [initial, later] = review.visits(log, scene, 2);
+  assert.equal(initial.afterGrouping, false);
+  assert.equal(later.afterGrouping, true);
+  assert.equal(later.answer.confidence, null);
+  assert.equal(later.answer.voice, null);
+  assert.equal(later.answer.preference, "Strong");
+  assert.equal(later.answer.continuity, "Loses the thread");
+  assert.equal(later.answer.knowledge, "Unclear");
+  assert.equal(review.coverage(reading).voiceMissing, 6);
+  for (let n = 2; n < review.revisionLimit; n++) {
+    reply.note = String(n);
+    log = review.remember(log, scene, 2, reading, n);
+  }
+  reply.note = "over budget";
+  assert.throws(() => review.remember(log, scene, 2, reading, review.revisionLimit), /full/);
 });
