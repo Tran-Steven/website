@@ -582,17 +582,21 @@
         (pantStarted === undefined || time - pantStarted >= (breathingTime + recoveryTime) * 1000)) {
       const remaining = Math.hypot(targetX - x, targetY - y);
       if (!roamPlan && remaining < 2) {
-        if (Math.random() < .20) scheduleRoam(time);
+        if (Math.random() < .16) scheduleRoam(time);
         else roamPlan = planWander(time, scrollY);
-      } else if (roamPlan && time >= roamPlan.leaveAt &&
-          remaining < (roamPlan.points.length ? 30 : 2)) {
-        const destination = roamPlan.points.shift();
-        if (destination) {
+      } else if (roamPlan && time >= roamPlan.leaveAt) {
+        if (!roamPlan.started) {
           roamPlan.started = true;
-          targetX = destination.x;
-          targetY = destination.y;
-        } else scheduleRoam(time);
-        cursorX = targetX + actorWidth / 2;
+          roamPlan.stopAt = time + roamPlan.duration;
+          traveled = 0;
+        }
+        if (time < roamPlan.stopAt) {
+          steerWander(time, scrollY, dt);
+        } else if (!roamPlan.finishing) {
+          roamPlan.finishing = true;
+          targetX = clamp(x + velocityX * .18, innerWidth - actorWidth);
+          targetY = scrollY + clamp(y - scrollY + velocityY * .18, innerHeight - actorHeight);
+        } else if (remaining < 2) scheduleRoam(time);
       }
     }
     const dx = clamp(targetX, innerWidth - actorWidth) - x;
@@ -618,7 +622,7 @@
     if (moving) {
       arrived = undefined;
       pantStarted = undefined;
-      const cruising = roamPlan?.started && roamPlan.points.length > 0;
+      const cruising = roamPlan?.started && !roamPlan.finishing;
       const speed = (roamPlan?.started ? roamPlan.speed : walkSpeed + (runSpeed - walkSpeed) * runBlend) *
         (cruising ? 1 : .42 + .58 * clamp(distance / 28, 1));
       const steer = 1 - Math.exp(-dt * 24);
@@ -633,7 +637,7 @@
       pace = Math.hypot(velocityX, velocityY) / walkSpeed;
       // Keep the gait phase moving through the weight transfer on a reversal.
       phase += dt * (6.5 + 5.5 * Math.min(1, pace) + runBlend * 5.8);
-      traveled += Math.hypot(moveX, moveY);
+      if (!roamPlan?.started) traveled += Math.hypot(moveX, moveY);
     } else if (!canMove) {
       velocityX = velocityY = 0;
       traveled = 0;
@@ -682,7 +686,7 @@
       let goal = hovered || grabbed || drop || dizzy || resting || waking || sleepTime > 0 ? 0
         : returning ? direction * .42 : moving ? direction * 1.12 : direction * .20;
       if (roamPlan && !roamPlan.started && mood === 'idle') {
-        goal = Math.sign(roamPlan.points[0].x - x) * .54;
+        goal = Math.sign(Math.cos(roamPlan.heading)) * .54;
       }
       const walkTowardCamera = velocityY > 18
         ? Math.max(0, (velocityY - Math.abs(velocityX) * .90) / velocityY) : 0;
@@ -822,36 +826,38 @@
   }
 
   function planWander(time, scrollY) {
+    const angle = Math.random() * Math.PI * 2;
+    const towardCenter = Math.atan2(scrollY + (innerHeight - actorHeight) / 2 - y,
+      (innerWidth - actorWidth) / 2 - x);
+    const nearEdge = x < 45 || x > innerWidth - actorWidth - 45 ||
+      y - scrollY < 65 || y - scrollY > innerHeight - actorHeight - 65;
+    return {
+      heading: nearEdge ? towardCenter + (Math.random() - .5) * .8 : angle,
+      turn: (Math.random() < .5 ? -1 : 1) * (.15 + Math.random() * .28),
+      seed: Math.random() * Math.PI * 2,
+      speed: 63 + Math.random() * 29,
+      duration: Math.random() < .22 ? 1300 + Math.random() * 1200 : 3400 + Math.random() * 3200,
+      leaveAt: time + 150 + Math.random() * 650,
+      started: false,
+      finishing: false
+    };
+  }
+
+  function steerWander(time, scrollY, dt) {
+    const plan = roamPlan;
     const width = Math.max(0, innerWidth - actorWidth);
     const height = Math.max(0, innerHeight - actorHeight);
-    const sideInset = Math.min(12, width / 2);
-    const verticalInset = Math.min(48, height * .2);
-    const points = [];
-    const longStroll = Math.random() < .58;
-    const count = longStroll ? 2 + Math.floor(Math.random() * 2) : 1;
-    const budget = Math.min(longStroll ? 170 + Math.random() * 140 : 40 + Math.random() * 75,
-      width * .85 + height * .25);
-    let angle = Math.random() * Math.PI * 2;
-    let px = x;
-    let py = y - scrollY;
-    for (let i = 0; i < count; i++) {
-      angle += (Math.random() - .5) * 1.15;
-      const distance = budget / count;
-      let dx = Math.cos(angle) * distance;
-      let dy = Math.sin(angle) * distance;
-      if (px + dx < sideInset || px + dx > width - sideInset) dx = -dx;
-      if (py + dy < verticalInset || py + dy > height - verticalInset) dy = -dy;
-      px = sideInset + clamp(px + dx - sideInset, width - sideInset * 2);
-      py = verticalInset + clamp(py + dy - verticalInset, height - verticalInset * 2);
-      angle = Math.atan2(dy, dx);
-      points.push({ x: px, y: scrollY + py });
-    }
-    return {
-      points,
-      started: false,
-      speed: 78 + Math.random() * 32,
-      leaveAt: time + 120 + Math.random() * 680
-    };
+    const screenY = y - scrollY;
+    const aheadX = x + Math.cos(plan.heading) * 72;
+    const aheadY = screenY + Math.sin(plan.heading) * 72;
+    const outside = aheadX < 16 || aheadX > width - 16 || aheadY < 44 || aheadY > height - 44;
+    const curved = plan.heading + plan.turn * dt + Math.sin(time / 850 + plan.seed) * dt * .30;
+    const desired = outside ? Math.atan2(height / 2 - screenY, width / 2 - x) : curved;
+    const turn = Math.atan2(Math.sin(desired - plan.heading), Math.cos(desired - plan.heading));
+    plan.heading += Math.max(-dt * 1.35, Math.min(dt * 1.35, turn));
+    targetX = clamp(x + Math.cos(plan.heading) * 84, width);
+    targetY = scrollY + clamp(screenY + Math.sin(plan.heading) * 84, height);
+    cursorX = targetX + actorWidth / 2;
   }
 
   function aimWander(pageY, room, reach) {
