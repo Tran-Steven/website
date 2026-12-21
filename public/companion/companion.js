@@ -827,6 +827,9 @@
 
   function planWander(time, scrollY) {
     const angle = Math.random() * Math.PI * 2;
+    const stroll = Math.random();
+    const duration = stroll < .40 ? 1000 + Math.random() * 1400
+      : stroll < .78 ? 2500 + Math.random() * 1700 : 4400 + Math.random() * 2000;
     const towardCenter = Math.atan2(scrollY + (innerHeight - actorHeight) / 2 - y,
       (innerWidth - actorWidth) / 2 - x);
     const nearEdge = x < 45 || x > innerWidth - actorWidth - 45 ||
@@ -836,7 +839,7 @@
       turn: (Math.random() < .5 ? -1 : 1) * (.15 + Math.random() * .28),
       seed: Math.random() * Math.PI * 2,
       speed: 63 + Math.random() * 29,
-      duration: Math.random() < .22 ? 1300 + Math.random() * 1200 : 3400 + Math.random() * 3200,
+      duration,
       leaveAt: time + 150 + Math.random() * 650,
       started: false,
       finishing: false
