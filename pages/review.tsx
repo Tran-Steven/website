@@ -1,4 +1,6 @@
 import Head from "next/head";
+import Study from "@components/review/Study";
+import { isStudyPreview } from "@lib/review/study";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import styles from "@styles/Review.module.css";
 
@@ -485,7 +487,7 @@ function useReview() {
   };
 }
 
-export default function Review() {
+function RegisteredReview() {
   const review = useReview();
   const [password, setPassword] = useState("");
   const [position, setPosition] = useState(0);
@@ -681,4 +683,23 @@ export default function Review() {
       </main>
     </>
   );
+}
+
+// Do not mount the private controller in a fictional preview. The server-side
+// production gate still protects every private API independently of this choice.
+export default function Review() {
+  const previewBuild = process.env.REVIEW_PRACTICE_BUILD === "1";
+  const [practice, setPractice] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (previewBuild) setPractice(isStudyPreview(previewBuild, window.location.hostname, window.location.search));
+  }, [previewBuild]);
+  if (!previewBuild || practice === false) return <RegisteredReview/>;
+  return <>
+    <Head>
+      <title>Conversation review · Practice</title>
+      <meta name="robots" content="noindex, nofollow, noarchive, nosnippet"/>
+      <meta name="referrer" content="no-referrer"/>
+    </Head>
+    {practice === null ? <main aria-busy="true" /> : <Study/>}
+  </>;
 }

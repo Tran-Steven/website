@@ -2,6 +2,9 @@ const nextConfig = {
   reactStrictMode: true,
   // A non-secret build bit. Previews stay disabled even if a runtime variable is mis-scoped.
   env: {
+    // The fictional practice route exists only on this project's PR previews.
+    REVIEW_PRACTICE_BUILD: process.env.CONTEXT === "deploy-preview" &&
+      process.env.SITE_NAME === "cozy-licorice-364ca4" ? "1" : "0",
     REVIEW_PRODUCTION_BUILD: process.env.CONTEXT === "production" &&
       process.env.SITE_NAME === "cozy-licorice-364ca4" ? "1" : "0",
   },
